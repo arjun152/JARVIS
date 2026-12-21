@@ -92,7 +92,7 @@ class AgentConfirmTests(unittest.TestCase):
             {"content": "", "tool_calls": [call("type", {"text": long_text, "into": "notepad"}, "a"),
                                            call("key", {"keys": "enter", "into": "notepad"}, "b")]},
             {"content": "Not done."}], answers=[False, False], registry_tweak=tweak)
-        agent.run("type something")
+        agent.run("do the task")
         self.assertEqual(ran, [])
         self.assertEqual(len(asked), 2)
         self.assertIn(long_text[:150], asked[0])
@@ -115,7 +115,7 @@ class AgentConfirmTests(unittest.TestCase):
         agent, *_ = make_agent([])
         text = agent._system()["content"]
         self.assertIn("Never work around a missing tool", text)
-        self.assertIn('text="hello from jarvis"', text)
+        self.assertIn("passing the complete text", text)
 
 
 if __name__ == "__main__":

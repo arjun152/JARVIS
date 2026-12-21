@@ -250,6 +250,11 @@ class Agent:
         self.on_event("step", f"{name}({shown})")
         if tool.risk == "blocked":
             return "FAILED: this action is blocked."
+        if tool.risk == "confirm" or name in ("type", "key"):
+            details = ", ".join(f"{k}={v!r}" for k, v in kwargs.items())
+            if not self.confirm(f"Allow {name}({details})?"):
+                self.on_event("failed", "You declined this action.")
+                return "FAILED: the user declined. Do not try to do this another way."
         result = actions.execute(tool, **kwargs)
         text = result.message if len(result.message) <= MAX_RESULT_CHARS else result.message[:MAX_RESULT_CHARS] + "..."
         self.on_event("ok" if result.ok else "failed", result.message[:300])
