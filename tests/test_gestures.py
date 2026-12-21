@@ -185,7 +185,8 @@ class EngineTests(unittest.TestCase):
         return eng
 
     def feed(self, eng, hands):
-        self.det.script = list(hands)
+        # a 640x480 picture reports x as a share of the width, so squeeze the square test hands the same way
+        self.det.script = [h and [(0.5 + (x - 0.5) * 0.75, y) for x, y in h] for h in hands]
         for _ in range(len(hands)):
             self.assertTrue(eng.step())
 
@@ -248,6 +249,18 @@ class EngineTests(unittest.TestCase):
         hand[4] = hand[12]
         self.feed(eng, [hand] * 5)
         self.assertEqual([n for n, _ in self.events].count("mouse_right"), 1)
+
+    def test_middle_pinch_is_not_ok_even_with_the_index_close_by(self):
+        hand = make_hand(out=("index", "middle", "ring", "pinky"), thumb="curl")
+        tip = hand[12]
+        hand[4], hand[8] = tip, (tip[0] - 0.04, tip[1])          # index tip within pinch range too
+        self.assertEqual(C.classify(hand), "middle_pinch")
+        eng = self.make()
+        eng.set_mouse_mode(True)
+        self.feed(eng, [hand] * 5)
+        kinds = [n for n, _ in self.events]
+        self.assertEqual(kinds.count("mouse_right"), 1)
+        self.assertNotIn("mouse_down", kinds)
 
     def test_camera_that_stops_ends_cleanly(self):
         eng = self.make()

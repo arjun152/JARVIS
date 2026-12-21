@@ -46,6 +46,17 @@ class CvCamera:
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         self.cap.set(cv2.CAP_PROP_FPS, 30)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)               # always the newest picture, never a queue of old ones
+        if isinstance(source, int) and not self._delivers():   # some webcams refuse the settings above: use their own
+            self.cap.release()
+            self.cap = cv2.VideoCapture(source, backend)
+
+    def _delivers(self, tries: int = 10) -> bool:
+        for _ in range(tries):
+            ok, frame = self.cap.read()
+            if ok and frame is not None and frame.any():
+                return True
+            time.sleep(0.05)
+        return False
 
     def read(self):
         return self.cap.read()

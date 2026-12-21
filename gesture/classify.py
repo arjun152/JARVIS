@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 
 FINGERS = {"index": (5, 6, 7, 8), "middle": (9, 10, 11, 12), "ring": (13, 14, 15, 16), "pinky": (17, 18, 19, 20)}
-GESTURES = ("open_palm", "fist", "thumb_up", "thumb_down", "point", "victory", "ok", "call", "three", "four", "rock", "l_shape")
+GESTURES = ("open_palm", "fist", "thumb_up", "thumb_down", "point", "victory", "ok", "call", "three", "four", "rock", "l_shape", "middle_pinch")
 PINCH_PRESS, PINCH_RELEASE = 0.28, 0.45          # as a fraction of palm size; two values stop flicker while clicking
 
 
@@ -45,6 +45,8 @@ def classify(lm) -> str:
     s = hand_state(lm)
     e = s["ext"]
     four = [e["index"], e["middle"], e["ring"], e["pinky"]]
+    if s["middle_pinch"] < PINCH_RELEASE and s["middle_pinch"] < s["pinch"] and e["ring"] and e["pinky"]:
+        return "middle_pinch"                                         # thumb is on the middle finger, so not an OK sign
     if s["pinch"] < PINCH_PRESS and e["middle"] and e["ring"] and e["pinky"]:
         return "ok"                                                   # thumb and index touching, the rest up
     if e["thumb"] and not any(four):

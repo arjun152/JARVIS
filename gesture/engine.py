@@ -21,7 +21,7 @@ HAND_LINES = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5
 LABELS = {"open_palm": "Open palm", "fist": "Fist", "thumb_up": "Thumbs up", "thumb_down": "Thumbs down", "point": "Pointing",
           "victory": "Peace sign", "ok": "OK sign", "call": "Call-me sign", "none": "-", "swipe_left": "Swipe left", "swipe_right": "Swipe right",
           "swipe_up": "Swipe up", "swipe_down": "Swipe down", "three": "Three fingers", "four": "Four fingers",
-          "rock": "Rock sign", "l_shape": "L shape"}
+          "rock": "Rock sign", "l_shape": "L shape", "middle_pinch": "Middle pinch"}
 
 
 def model_path():
@@ -64,7 +64,7 @@ class MediaPipeDetector:
         options = vision.HandLandmarkerOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(path or model_path())),
             running_mode=vision.RunningMode.VIDEO, num_hands=1,
-            min_hand_detection_confidence=0.55, min_hand_presence_confidence=0.55, min_tracking_confidence=0.5)
+            min_hand_detection_confidence=0.5, min_hand_presence_confidence=0.5, min_tracking_confidence=0.4)
         self.landmarker = vision.HandLandmarker.create_from_options(options)
 
     def detect(self, frame_bgr, t_ms: int):
@@ -196,15 +196,17 @@ class GestureEngine:
             self._t0 = now
         frame = cv2.flip(frame, 1)                                         # mirror, like a selfie: your right is the screen's right
         h, w = frame.shape[:2]
-        small = cv2.resize(frame, (256, max(1, round(256 * h / w)))) if w > 256 else frame
+        small = cv2.resize(frame, (480, max(1, round(480 * h / w)))) if w > 480 else frame   # enough detail for a hand further away
         lm = self._detector.detect(small, int((now - self._t0) * 1000))
         gcfg = self.cfg.get("gestures", {})
         self.tracker.hold = float(gcfg.get("hold_seconds", 0.7))
         name, wrist = None, None
         if lm:
             self._seen_hand_at = now
-            state = hand_state(lm)
-            name, wrist = classify(lm), state["wrist"]
+            square = [(p[0] * w / h, p[1]) for p in lm]                   # same units both ways, or hand shapes get squashed
+            state = hand_state(square)
+            name, wrist = classify(square), (lm[0][0], lm[0][1])
+            state["index_tip"] = (lm[8][0], lm[8][1])                     # pointer and swipes stay in picture positions
             self._mouse(state, gcfg, now, name)
         else:
             self._right, self._scroll_y = False, None
@@ -244,7 +246,7 @@ class GestureEngine:
         self._scroll_y = None
         e = state["ext"]
         middle = state["middle_pinch"]
-        if not self._right and not self._pinched and middle < PINCH_PRESS and state["pinch"] > PINCH_RELEASE and e["ring"] and e["pinky"]:
+        if not self._right and not self._pinched and middle < PINCH_PRESS and middle < state["pinch"] and e["ring"] and e["pinky"]:
             self._right = True
             self.on_event("mouse_right", {})
         elif self._right and middle > PINCH_RELEASE:
@@ -258,7 +260,7 @@ class GestureEngine:
             self._mouse_xy = (self._mouse_xy[0] + (nx - self._mouse_xy[0]) * a, self._mouse_xy[1] + (ny - self._mouse_xy[1]) * a)
         self.on_event("mouse_move", {"x": self._mouse_xy[0], "y": self._mouse_xy[1]})
         pinch = state["pinch"]
-        if not self._pinched and pinch < PINCH_PRESS:
+        if not self._pinched and pinch < PINCH_PRESS and pinch <= state["middle_pinch"]:
             self._pinched = True
             self.on_event("mouse_down", {})
         elif self._pinched and pinch > PINCH_RELEASE:
