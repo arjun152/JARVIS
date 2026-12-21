@@ -1,0 +1,3 @@
+# Optional offline speech recognition (installed by install_offline_stt.bat).
+# Regenerate: uv pip compile requirements-offline.in -c requirements.lock --universal --python-version 3.11 -o requirements-offline.lock
+faster-whisper>=1.1

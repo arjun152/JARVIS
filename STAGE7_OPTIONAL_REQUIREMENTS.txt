@@ -1,0 +1,11 @@
+# Optional Stage 7 enhancements. Install inside the project's existing virtual environment:
+# .venv\\Scripts\\pip install numpy soundcard psutil
+numpy>=1.26
+soundcard>=0.4.3
+psutil>=5.9
+
+# Notes:
+# - numpy provides logarithmic FFT bands for microphone and speaker-loopback audio.
+# - soundcard enables Windows speaker loopback so the speaking visualiser can react
+#   to the actual TTS output. If unavailable, speech still works with a fallback animation.
+# - psutil provides real CPU and memory telemetry. Without it, those fields report unavailable.

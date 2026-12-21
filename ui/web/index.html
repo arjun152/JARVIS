@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JARVIS</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="boot" id="boot"><img src="/icon.png" alt=""><h1>JARVIS</h1><div class="bar slim"><i></i></div><p>Starting up</p></div>
+<div class="bgfx"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<main class="hud">
+
+  <!-- ===== left ===== -->
+  <section class="col left">
+    <div class="panel gold" style="--d:.1s">
+      <div class="tab gold"><b>System status</b><i></i><em id="coreTag">CORE 01</em></div>
+      <dl class="rows">
+        <dt>State</dt><dd><span class="pip" id="pipState"></span><span id="vState">Standing by</span></dd>
+        <dt>AI core</dt><dd id="vAi">-</dd>
+        <dt>Model</dt><dd id="vModel">-</dd>
+        <dt>Speech</dt><dd id="vStt">-</dd>
+        <dt>Wake word</dt><dd><span class="pip" id="pipWake"></span><span id="vWake">-</span></dd>
+        <dt>Conversation</dt><dd><span class="pip" id="pipConv"></span><span id="vConv">-</span></dd>
+        <dt>Gestures</dt><dd><span class="pip" id="pipCam"></span><span id="vCam">-</span></dd>
+        <dt>Voice ID</dt><dd><span class="pip" id="pipVoice"></span><span id="vVoice">-</span></dd>
+      </dl>
+    </div>
+    <div class="panel cyan grow" style="--d:.25s">
+      <div class="tab cyan"><b>Transcript</b><i></i><em id="lineCount">0 LINES</em></div>
+      <div class="log" id="log"></div>
+      <div class="empty" id="logEmpty"><b>Nothing yet</b><span>Say &ldquo;Hey Jarvis&rdquo;, tap Right Ctrl, or type a request below.</span></div>
+    </div>
+    <div class="panel cyan" style="--d:.4s">
+      <div class="tab cyan"><b>Activity</b><i></i><em>RECENT</em></div>
+      <div class="feed" id="feed"></div>
+    </div>
+  </section>
+
+  <!-- ===== centre ===== -->
+  <section class="center">
+    <canvas id="globe"></canvas>
+    <div class="mark"><img src="/icon.png" alt=""><span>JARVIS</span><em>Voice assistant</em><button id="helpBtn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button></div>
+    <div class="callout big" id="cMic"><span class="tag">Mic level</span><div class="val" id="vMic">0.000</div></div>
+    <div class="callout small" id="cStt">STT latency<b id="vSttLat">-</b></div>
+    <div class="callout small" id="cReply">Reply time<b id="vReplyLat">-</b></div>
+    <div class="callout small" id="cNet">Network<b id="vNet">-</b></div>
+    <form class="cmdbar" id="cmdForm" autocomplete="off">
+      <span class="lab">Command</span>
+      <input id="cmd" placeholder="Type a request, or say &quot;Hey Jarvis&quot;" spellcheck="false" autofocus>
+      <button type="button" class="btn" id="btnMic" title="Talk (F1 or Right Ctrl)" aria-label="Talk"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button type="submit" class="btn" title="Send (Enter)" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+    </form>
+  </section>
+
+  <!-- ===== right ===== -->
+  <section class="col right">
+    <div class="panel gold" style="--d:.15s">
+      <div class="tab gold"><b>Session</b><i></i><em id="vDate">-</em></div>
+      <div class="clock">
+        <div class="digits" id="digits"></div>
+        <div class="stateblock"><h3>Status</h3><p id="vStateBig">Standing by</p><small id="vCaption">&nbsp;</small></div>
+      </div>
+    </div>
+    <div class="panel orange brand" style="--d:.3s">
+      <div class="tab orange"><b>Voice core</b><i></i><em id="vProv">-</em></div>
+      <canvas id="wave"></canvas>
+      <h1>JARVIS</h1>
+      <h2 id="vBrandModel">-</h2>
+      <h4>Voice desktop assistant</h4>
+      <div class="hexes">
+        <div class="hex good"><svg viewBox="0 0 100 86"><polygon points="25,3 75,3 98,43 75,83 25,83 2,43"/></svg><b id="vOk">0</b><small>DONE</small></div>
+        <div class="hex" id="hexBad"><svg viewBox="0 0 100 86"><polygon points="25,3 75,3 98,43 75,83 25,83 2,43"/></svg><b id="vFail">0</b><small>FAILED</small></div>
+      </div>
+    </div>
+    <div class="panel lime tele grow" style="--d:.45s">
+      <div class="tab lime"><b>Telemetry</b><i></i><em>LIVE</em></div>
+      <div class="bignums">
+        <div><label>CPU</label><output id="bCpu">0<small>%</small></output></div>
+        <div><label>Memory</label><output id="bRam">0<small>%</small></output></div>
+      </div>
+      <div class="metric"><label>Volume</label><div class="bar"><i id="mVol"></i></div><output id="oVol">-</output></div>
+      <div class="metric"><label>Brightness</label><div class="bar"><i id="mBri"></i></div><output id="oBri">-</output></div>
+      <div class="metric"><label>Download</label><div class="bar"><i id="mDown"></i></div><output id="oDown">-</output></div>
+      <canvas id="spark"></canvas>
+    </div>
+    <div class="keys">
+      <button class="key" data-k="mic" title="Talk to JARVIS"><small>F1</small><span>Mic</span></button>
+      <button class="key" data-k="stop" title="Stop what JARVIS is doing"><small>F2</small><span>Stop</span></button>
+      <button class="key" data-k="capsule" title="Show or hide the floating pill" id="kCap"><small>F3</small><span>Pill</span></button>
+      <button class="key" data-k="ai" title="AI providers and keys"><small>F4</small><span>AI</span></button>
+      <button class="key" data-k="voice" title="Voice lock and JARVIS voice" id="kVoice"><small>F6</small><span>Voice</span></button>
+      <button class="key" data-k="camera" id="kCam" title="Hand gestures through a camera"><small>F7</small><span>Hands</span></button>
+      <button class="key" data-k="clear" title="Clear the transcript"><small>F5</small><span>Clear</span></button>
+      <button class="key" data-k="quit" title="Close JARVIS"><small>F10</small><span>Exit</span></button>
+    </div>
+  </section>
+</main>
+
+<div class="ask" id="ask"><span id="askText"></span><button class="pill go" id="askYes">Yes</button><button class="pill del" id="askNo">No</button></div>
+
+<div class="modal" id="aiModal">
+  <div class="panel cyan">
+    <div class="tab cyan"><b>AI core</b><i></i><em>PROVIDERS AND KEYS</em></div>
+    <button class="closer" id="aiClose" aria-label="Close">×</button>
+    <div class="mbody">
+    <div id="provList"></div>
+    <div class="addkey">
+      <select id="akProv"><option value="groq">Groq</option><option value="gemini">Gemini</option></select>
+      <select id="akSlot"><option value="">Current slot</option><option value="new">Next free</option></select>
+      <input id="akKey" type="password" placeholder="Paste API key" autocomplete="off" spellcheck="false">
+      <button class="pill go" id="akSave">Store</button>
+    </div>
+    <div class="note" id="akNote"></div>
+      </div>
+  </div>
+</div>
+<div class="modal" id="voiceModal">
+  <div class="panel orange">
+    <div class="tab orange"><b>Voice</b><i></i><em>YOUR VOICE AND MINE</em></div>
+    <button class="closer" id="vcClose" aria-label="Close">×</button>
+    <div class="mbody">
+    <div class="prov" id="vcId">
+      <header><h3>Voice lock <small id="vcState">-</small></h3><button class="pill" id="vcLock"></button></header>
+      <p class="hint" id="vcHint"></p>
+      <div class="bar slim" id="vcDlBar" hidden><i id="vcDl"></i></div>
+      <div class="enroll" id="vcEnroll" hidden>
+        <div class="dots" id="vcDots"></div>
+        <p class="sentence" id="vcPrompt"></p>
+        <div class="bar"><i id="vcLevel"></i></div>
+      </div>
+      <div class="actions">
+        <button class="pill go" id="vcDownload" hidden>Download voice model</button>
+        <button class="pill go" id="vcStart" hidden>Start setup</button>
+        <button class="pill go" id="vcRecord" hidden>Record</button>
+        <button class="pill" id="vcCancel" hidden>Cancel</button>
+        <button class="pill del" id="vcClear" hidden>Delete my voiceprint</button>
+      </div>
+      <div class="note" id="vcMsg"></div>
+    </div>
+    <div class="prov">
+      <header><h3>JARVIS voice <small>how it sounds</small></h3><button class="pill go" id="ttsTest">Hear it</button></header>
+      <div class="voices" id="ttsList"></div>
+    </div>
+      </div>
+  </div>
+</div>
+<div class="modal" id="camModal">
+  <div class="panel cyan stage">
+    <div class="tab cyan"><b>Hands</b><i></i><em>CONTROL WITH GESTURES</em></div>
+    <button class="closer" id="camClose" aria-label="Close">×</button>
+    <div class="mbody">
+    <div class="camwrap">
+      <div class="camstage"><div class="camview" id="camView">
+        <img id="camImg" alt="Live camera" hidden>
+        <canvas id="camOverlay"></canvas>
+        <div class="camempty" id="camEmpty">Camera is off</div>
+        <div class="camchip" id="camChip" hidden><i class="recdot"></i><span id="camLabel">-</span></div>
+        <div class="camfoot"><span id="camSub">-</span><span id="camFps"></span></div>
+      </div>
+      </div>
+      <div class="camside">
+        <p class="hint" id="camHint"></p>
+        <div class="bar slim" id="camDlBar" hidden><i id="camDl"></i></div>
+        <div class="addcam">
+          <select id="camSource"></select>
+          <input id="camUrl" placeholder="http://phone-ip:8080/video" spellcheck="false" hidden>
+        </div>
+        <div class="actions">
+          <button class="pill go" id="camDownload" hidden>Download hand model</button>
+          <button class="pill go" id="camStart" hidden>Start camera</button>
+          <button class="pill del" id="camStop" hidden>Stop camera</button>
+          <button class="pill" id="camFind">Find cameras</button>
+        </div>
+        <div class="note" id="camMsg"></div>
+        <div class="opts">
+          <label class="opt"><span>Air mouse (call-me sign)</span><input type="checkbox" id="optMouse"></label>
+          <label class="opt"><span>Hold time <b id="holdVal">0.7 s</b></span><input type="range" id="optHold" min="0.3" max="2" step="0.1"></label>
+          <label class="opt"><span>Volume step <b id="stepVal">5%</b></span><input type="range" id="optStep" min="1" max="15" step="1"></label>
+        </div>
+    <div class="legend" id="camLegend"></div>
+    <details class="phone"><summary>Use your phone as the camera</summary>
+      <p><b>Windows 11:</b> Phone Link can use your phone as a webcam; it then appears as a normal camera: press Find cameras.</p>
+      <p><b>DroidCam, Iriun or Camo:</b> install the phone app and its PC driver; the phone appears as a camera too.</p>
+      <p><b>Over Wi-Fi:</b> in an app like IP Webcam (Android) or DroidCam, start the server, choose &ldquo;Phone / network stream&rdquo; above and paste the address it shows, for example http://192.168.1.5:8080/video. The phone and PC must be on the same Wi-Fi.</p>
+    </details>
+    <p class="hint small">Privacy: pictures are used once in memory and dropped. Nothing is saved or sent anywhere. The preview only shows while this panel is open.</p>
+      </div>
+    </div>
+
+      </div>
+  </div>
+</div>
+<div class="modal" id="helpModal">
+  <div class="panel gold">
+    <div class="tab gold"><b>Shortcuts</b><i></i><em>PRESS ? ANYTIME</em></div>
+    <button class="closer" id="helpClose" aria-label="Close">×</button>
+    <div class="mbody">
+    <dl class="rows keys-list">
+      <dt>F1 / Right Ctrl</dt><dd>Talk to JARVIS</dd><dt>F2</dt><dd>Stop what it is doing</dd><dt>F3</dt><dd>Show or hide the floating pill</dd>
+      <dt>F4</dt><dd>AI providers and keys</dd><dt>F6</dt><dd>Voice lock and JARVIS voice</dd><dt>F7</dt><dd>Hand gestures through a camera</dd><dt>F5</dt><dd>Clear the transcript</dd>
+      <dt>F10</dt><dd>Close JARVIS</dd><dt>/help</dt><dd>All typed commands</dd><dt>Esc</dt><dd>Close any panel</dd>
+    </dl>
+      </div>
+  </div>
+</div>
+<div class="lost" id="lost">Link lost - reopen JARVIS</div>
+<script src="/app.js"></script>
+</body>
+</html>

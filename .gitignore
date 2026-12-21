@@ -1,0 +1,144 @@
+
+# ==========================================
+# JARVIS - Git Ignore
+# ==========================================
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+
+# Virtual environments
+venv/
+env/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Environment variables and API credentials
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+credentials.json
+token.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Personal JARVIS settings and local state
+jarvis_ui_state.json
+jarvis_ui_state.*
+*.local.json
+local_settings.json
+user_settings.json
+
+# Logs
+*.log
+logs/
+log/
+
+# Temporary files
+temp/
+tmp/
+.cache/
+*.tmp
+*.bak
+*.swp
+*.swo
+*.old
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+test-results/
+coverage.xml
+
+# IDE and editor settings
+.vscode/
+.idea/
+*.sublime-workspace
+*.code-workspace
+
+# Operating system files
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+.DS_Store
+Desktop.ini
+$RECYCLE.BIN/
+
+# Build and distribution output
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+pip-wheel-metadata/
+
+# Node.js, if used by JARVIS UI
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Browser and automation temporary data
+browser_profile/
+chrome_profile/
+user_data/
+selenium/
+playwright/.cache/
+
+# Audio and temporary recordings
+recordings/
+temp_audio/
+*.wav.tmp
+*.mp3.tmp
+
+# Backup and archive files
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+
+# Windows executables and installers generated locally
+*.msi
+*.spec
+
+# Local database files
+*.sqlite
+*.sqlite3
+*.db
+
+# Keep this file itself
+!.gitignore
+# Runtime-generated configuration
+config.json
+config.broken.json
+*.broken.json
+
+# JARVIS runtime data
+history/
+conversations/
+screenshots/
+
+# Personal runtime state
+jarvis_ui_state.json
+
+# Windows shortcuts
+*.lnk
+
+# Local runtime files
+*.pid
+*.lock.tmp
