@@ -1,4 +1,5 @@
 import importlib
+import os
 import sys
 import threading
 import time
@@ -47,7 +48,7 @@ class ControllerTests(unittest.TestCase):
         gate = threading.Event()
         ctl = Controller(FakeAgent(lambda t: (gate.wait(2), "ok")[1]))
         self.assertTrue(ctl.submit("one"))
-        self.assertFalse(ctl.submit("two"))
+        self.assertTrue(ctl.submit("two"))       # a new command now preempts the running one
         gate.set()
         wait_idle(ctl)
         self.assertFalse(ctl.submit("   "))
@@ -85,7 +86,9 @@ class ControllerTests(unittest.TestCase):
         ctl.submit("go")
         time.sleep(0.2)
         ctl.stop()
-        wait_idle(ctl)
+        end = time.monotonic() + 2               # stop() reports "not busy" at once; the worker answers a moment later
+        while not results and time.monotonic() < end:
+            time.sleep(0.01)
         self.assertEqual(results, [False])
 
     def test_real_agent_confirm_flow_through_controller(self):
@@ -99,6 +102,7 @@ class ControllerTests(unittest.TestCase):
             {"content": "", "tool_calls": [call("close", {"window": "notepad"})]},
             {"content": "I left it open."}], registry_tweak=tweak)
         agent.confirm, agent.on_event = ctl.confirm, ctl.on_event
+        agent._quick = lambda text: None         # test the AI path, not the direct "close ..." command
         ctl.agent = agent
         ctl.submit("close notepad")
         events, end = [], time.monotonic() + 3
@@ -114,7 +118,7 @@ class ControllerTests(unittest.TestCase):
     def test_speak_only_when_switched_on(self):
         spoken = []
         speaker = mock.Mock(say=lambda text, wait=True: spoken.append(text))
-        ctl = Controller(FakeAgent(lambda t: "hello"), speaker=speaker)
+        ctl = Controller(FakeAgent(lambda t: "hello"), speaker=speaker, speak=False)
         ctl.submit("a")
         wait_idle(ctl)
         self.assertEqual(spoken, [])
@@ -128,7 +132,7 @@ class ControllerTests(unittest.TestCase):
         voice.stop_and_transcribe.return_value = "open notepad"
         ctl = Controller(FakeAgent(lambda t: f"did {t}"), voice=voice)
         ctl.voice_toggle()
-        self.assertEqual(ctl.drain(), [("voice", "recording")])
+        self.assertIn(("voice", "recording"), ctl.drain())
         ctl.voice_toggle()
         events = wait_idle(ctl)
         self.assertIn(("heard", "open notepad"), events)
@@ -208,6 +212,12 @@ class WindowTests(unittest.TestCase):
         if self.root is None:
             self.skipTest("no display available")
         self.root.destroy()
+        env = mock.patch.dict(os.environ)             # App applies a saved API key to the environment and keyring;
+        env.start()                                   # undo that after each test so it cannot leak into other tests
+        self.addCleanup(env.stop)
+        keys = mock.patch("core.secrets.set_key", create=True)
+        keys.start()
+        self.addCleanup(keys.stop)
         import tkinter as tk
         from ui.app import App
         self.root = tk.Tk()

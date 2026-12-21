@@ -43,6 +43,8 @@ class WebAppTests(unittest.TestCase):
         self.ctl = FakeCtl(self.cfg)
         switcher.bind(self.ctl.agent.client, self.cfg)
         self.app = webapp.WebApp(self.ctl)
+        # No saved voice, whatever is on this PC: the real voice-lock gate reads your own profile from disk.
+        self.app.gate = mock.Mock(model_ready=lambda: False, enrolled=lambda: False, active=lambda: False)
         self.port = self.app.start_server()
         self.addCleanup(self.app.server.server_close); self.addCleanup(self.app.server.shutdown)
 

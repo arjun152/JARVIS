@@ -1,4 +1,5 @@
 import struct
+import sys
 import tempfile
 import unittest
 import zlib
@@ -153,6 +154,9 @@ class RegistryTests(unittest.TestCase):
         res = actions.execute(self.reg["readfile"], path="notes.txt")
         self.assertFalse(res.ok)
         self.assertIn("ambiguous", res.message)
+
+    @unittest.skipIf(sys.platform == "win32", "clipboard and screenshot only fail like this off Windows")
+    def test_windows_only_tools_fail_cleanly_elsewhere(self):
         for name, kw in [("clipboard", {}), ("screenshot", {})]:
             res = actions.execute(self.reg[name], **kw)          # not Windows here
             self.assertFalse(res.ok)

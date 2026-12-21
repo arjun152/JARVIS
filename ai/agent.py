@@ -15,6 +15,8 @@ log = logging.getLogger(__name__)
 MAX_RESULT_CHARS = 800
 MAX_HISTORY = 14
 FAILED_REPLY = "Sorry, that didn't work."
+# Tools whose result is private content that would be sent on to the AI service.
+CONTENT_TOOLS = {"clipboard", "readfile"}
 
 MEMORY_TOOL_DEFS = [
     {
@@ -250,7 +252,12 @@ class Agent:
         self.on_event("step", f"{name}({shown})")
         if tool.risk == "blocked":
             return "FAILED: this action is blocked."
-        if tool.risk == "confirm" or name in ("type", "key"):
+        if name in CONTENT_TOOLS:
+            if not self.confirm(f"{name} reads private content. Allow JARVIS to send it to the AI service?"):
+                self.on_event("failed", "You declined this action.")
+                return "FAILED: the user declined. Do not try to do this another way."
+        typing_asks = self.cfg.get("ai", {}).get("confirm_typing", True)
+        if tool.risk == "confirm" or (name in ("type", "key") and typing_asks):
             details = ", ".join(f"{k}={v!r}" for k, v in kwargs.items())
             if not self.confirm(f"Allow {name}({details})?"):
                 self.on_event("failed", "You declined this action.")

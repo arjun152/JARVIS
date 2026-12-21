@@ -691,6 +691,8 @@ class App:
 
     def _hydrate_initial_key(self) -> None:
         current = getattr(self.client, "_key", None)
+        if not isinstance(current, str):
+            current = None                      # e.g. a test double: never treat it as a real key
         if current and not any(item.get("key") == current for item in self.api_keys):
             kid = f"key_{len(self.api_keys) + 1}"
             self.api_keys.append({"id": kid, "label": "Default", "key": current})

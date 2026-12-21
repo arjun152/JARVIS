@@ -95,6 +95,21 @@ def _rate_to_base_pct(rate_val) -> int:
         return 6
 
 
+SAPI_TEXT_VAR = "JARVIS_SPEAK_TEXT"
+
+
+def build_sapi_command() -> list:
+    """PowerShell command that speaks the text held in an environment variable."""
+    ps_cmd = (
+        "Add-Type -AssemblyName System.Speech; "
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$s.Volume = 100; "
+        "$s.Rate = 2; "
+        f"$s.Speak($env:{SAPI_TEXT_VAR})"
+    )
+    return ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd]
+
+
 class VoiceEngine:
     """Low-latency TTS engine that synchronizes text reveal with audio playback."""
 
@@ -411,16 +426,11 @@ class VoiceEngine:
 
     def _fallback_sapi(self, text: str) -> None:
         self.monitor.start()
-        safe = text.replace("'", "''")
-        ps_cmd = (
-            f"Add-Type -AssemblyName System.Speech; "
-            f"$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-            f"$s.Volume = 100; "
-            f"$s.Rate = 2; "
-            f"$s.Speak('{safe}')"
-        )
+        # The text travels in an environment variable, never inside the PowerShell command, so no
+        # quote trick in a reply (curly quotes count as quotes in PowerShell) can run code.
         subprocess.run(
-            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
+            build_sapi_command(),
+            env={**os.environ, SAPI_TEXT_VAR: text},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             check=False,
         )

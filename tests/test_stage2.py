@@ -99,15 +99,20 @@ class SttTests(unittest.TestCase):
 
 
 class TtsTests(unittest.TestCase):
-    def test_text_never_in_command_line(self):
-        cmd = tts.build_command(3)
-        self.assertNotIn("secret words", " ".join(cmd))
-        self.assertIn("$s.Rate=3;", cmd[-1])
+    def test_command_has_no_text_in_it(self):
+        cmd = tts.build_sapi_command()
+        self.assertIn("$env:" + tts.SAPI_TEXT_VAR, cmd[-1])
+        self.assertIn("$s.Rate = 2;", cmd[-1])
 
-    def test_rate_is_integer_only(self):
-        self.assertIn("$s.Rate=2;", tts.build_command("2")[-1])
-        with self.assertRaises(ValueError):
-            tts.build_command("2; calc")
+    def test_spoken_text_goes_through_the_environment_only(self):
+        engine = tts.VoiceEngine.__new__(tts.VoiceEngine)      # skip audio setup; only the fallback is tested
+        engine.monitor = mock.Mock()
+        nasty = "it\u2019s fine'; calc; '"
+        with mock.patch("voice.tts.subprocess.run") as run:
+            engine._fallback_sapi(nasty)
+        cmd = run.call_args.args[0]
+        self.assertNotIn("calc", " ".join(cmd))
+        self.assertEqual(run.call_args.kwargs["env"][tts.SAPI_TEXT_VAR], nasty)
 
 
 class ConfigTests(unittest.TestCase):

@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -101,6 +102,7 @@ class ExecuteTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("kaput", result.message)
 
+    @unittest.skipIf(sys.platform == "win32", "only meaningful on a machine that is not Windows")
     def test_windows_tools_fail_cleanly_off_windows(self):
         cfg = config.load(Path(tempfile.mkdtemp()) / "c.json")
         reg = actions.build_registry(cfg)

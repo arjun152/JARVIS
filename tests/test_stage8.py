@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from ai import quick
 from automation import draw
@@ -81,17 +82,18 @@ class Stage9Tests(unittest.TestCase):
             def chat(self, messages, tools, **kw):
                 self.kw, self.messages = kw, messages
                 return {"content": "<think>hmm</think>**It is** a Notepad window."}
-        vision.screenshot_data_url = lambda: "data:image/png;base64,AAAA"
         client = Client()
-        out = vision.ask(client, "what is this?", {"ai": {"vision_model": "qwen/qwen3.6-27b"}})
+        with mock.patch.object(vision, "screenshot_data_url", lambda: "data:image/png;base64,AAAA"):
+            out = vision.ask(client, "what is this?", {"ai": {"vision_model": "qwen/qwen3.6-27b"}})
         self.assertEqual(out, "It is a Notepad window.")
         self.assertEqual(client.kw["model"], "qwen/qwen3.6-27b")
         self.assertEqual(client.messages[1]["content"][1]["type"], "image_url")
 
     def test_offline_speech_falls_back_to_cloud_in_auto(self):
         from voice import stt
-        stt.offline_available = lambda: False
         cfg = {"voice": {"stt_engine": "auto", "stt_model": "m"}, "general": {"language": "en"}}
-        with self.assertRaises(stt.SttError) as ctx:        # no key stored here, proving it reached the cloud path
-            stt.transcribe(b"x", cfg)
+        with mock.patch.object(stt, "offline_available", lambda: False), \
+                mock.patch("voice.stt.secrets.get_key", return_value=None):   # pretend no key is saved on this PC
+            with self.assertRaises(stt.SttError) as ctx:     # no key, proving it reached the cloud path
+                stt.transcribe(b"x", cfg)
         self.assertIn("Groq", str(ctx.exception))
