@@ -142,3 +142,4 @@ jarvis_ui_state.json
 # Local runtime files
 *.pid
 *.lock.tmp
+test_report.txt
