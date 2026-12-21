@@ -24,6 +24,7 @@ from core import config as config_mod
 from core import paths, secrets, shortcut
 from ui import dock, hud
 from ui.capsule import Capsule, caption_for
+from ui.pill import PillPolicy
 import gesture
 from gesture import camera as gcam
 from gesture import engine as gengine
@@ -51,6 +52,7 @@ class WebApp:
         self.by_voice = False
         self.followup = True
         self.capsule = self.interrupter = None
+        self.pill = PillPolicy(lambda: self._cfg().get("capsule", {}))
         self.step_text = self.last_reply = ""
         self.was_active = False
         self.hwnd = None
@@ -113,6 +115,8 @@ class WebApp:
             self.tasks_fail += 1
         if kind == "reply" and payload:
             self.last_reply = str(payload)
+        if kind in ("wake", "voice_start"):
+            self.voice_started("wake" if kind == "wake" else "manual")
         if kind == "heard":
             self.by_voice = True
         elif kind == "confirm":
@@ -167,23 +171,40 @@ class WebApp:
         if cap.get("enabled", True) and dock.available() and not Capsule.available():
             self.line("The capsule needs Pillow. Run: .venv\\Scripts\\pip install pillow  (then restart).", "SYS", hud.ORANGE)
         if cap.get("enabled", True) and Capsule.available():
-            self.capsule = Capsule(cfg, on_click=self.capsule_click, on_hide=lambda: self.set_capsule(False))
-            self.capsule.start()
+            self._make_capsule()
         if cap.get("voice_interrupt", True) and self.ctl.voice is not None:
             self.interrupter = SpeechInterrupter(self.ctl, cfg)
             self.interrupter.start()
 
+    def _make_capsule(self):
+        # created hidden unless it is meant to be always on screen: it appears when you say "Hey Jarvis"
+        self.capsule = Capsule(self._cfg(), on_click=self.capsule_click, on_hide=self.capsule_hide,
+                               start_visible=self.pill.mode() == "always")
+        self.capsule.start()
+
     def set_capsule(self, on):
-        if self.capsule is None and on and Capsule.available():
-            self.capsule = Capsule(self._cfg(), on_click=self.capsule_click, on_hide=lambda: self.set_capsule(False))
-            self.capsule.start()
-        elif self.capsule is not None:
-            self.capsule.set_visible(on)
         self._cfg().setdefault("capsule", {})["enabled"] = bool(on)
+        if on and self.capsule is None and Capsule.available():
+            self._make_capsule()
+        if not on:
+            self.pill.dismiss()                    # the frame loop hides it (the policy says no while disabled)
+
+    def capsule_hide(self):
+        """Right-click on the pill."""
+        if self.pill.mode() == "always":
+            self.set_capsule(False)
+        else:
+            self.pill.dismiss()                    # gone until the next voice command
 
     def capsule_click(self):
-        self.was_active = True
         dock.bring_back(self._window())
+
+    def voice_started(self, kind):
+        """The person began a voice command ("wake" = Hey Jarvis, "manual" = Right Ctrl or the mic button)."""
+        if self.pill.voice_start(kind, time.monotonic()) and self.capsule is not None:
+            hwnd = self._window()
+            if hwnd and not dock.is_minimized(hwnd):
+                dock.minimize(hwnd)                # typing never gets here, so typing never minimises
 
     def _window(self):
         if not self.hwnd or not dock.available():
@@ -194,13 +215,10 @@ class WebApp:
         tail = (self.st.partial or self.last_reply or "")[-90:] if state == "speaking" else ""
         if self.capsule is not None:
             self.capsule.update(state, level, spectrum, caption_for(state, self.step_text, tail))
+            self.capsule.set_visible(self.pill.should_show(state, bool(self.ctl.session_active), time.monotonic()))
         active = state != "idle"
         if active and not self.was_active:
             self.step_text = ""
-            hwnd = self._window()
-            if self._cfg().get("capsule", {}).get("collapse_terminal", True) and self.capsule is not None \
-                    and hwnd and not dock.is_minimized(hwnd):
-                dock.minimize(hwnd)
         self.was_active = active
 
     # ------------------------------------------------------------------ what the page shows
@@ -253,7 +271,7 @@ class WebApp:
                 "stt_latency": st.stt_latency, "reply_latency": st.reply_latency,
                 "tasks_ok": self.tasks_ok, "tasks_fail": self.tasks_fail,
                 "confirm": getattr(self.pending, "question", None),
-                "providers": providers, "capsule": bool(self.capsule is not None and self.capsule.visible),
+                "providers": providers, "capsule": bool(self.capsule is not None and cfg.get("capsule", {}).get("enabled", True)),
                 "interrupt": bool(self.interrupter is not None and self.interrupter.enabled),
                 "camera": self.camera_state(),
                 "voice": voice, "perf": cfg.get("general", {}).get("performance", "auto"), "open_panel": panel,

@@ -1,7 +1,20 @@
 """JARVIS entry point (Stage 3: desktop automation, files, clipboard, screenshots)."""
 import argparse
 import logging
+import os
 import sys
+
+# keep the speech and vision libraries from claiming every processor core (must be set before they load)
+for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_name, "2")
+if os.name == "nt":                       # other programs get the processor first, so the PC stays responsive
+    try:
+        import ctypes
+        _k32 = ctypes.windll.kernel32
+        _k32.GetCurrentProcess.restype = ctypes.c_void_p
+        _k32.SetPriorityClass(ctypes.c_void_p(_k32.GetCurrentProcess()), 0x00004000)     # below normal
+    except Exception:
+        pass
 
 from core import config as config_mod
 from core import diagnostics, logging_setup, secrets

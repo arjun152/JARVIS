@@ -215,7 +215,7 @@ button[hidden],[hidden]{display:none!important}
 .boot{position:fixed;inset:0;z-index:50;display:grid;place-content:center;justify-items:center;gap:1rem;background:radial-gradient(ellipse at 50% 45%,#16232b,#070c10 70%);
   transition:opacity .8s var(--ease),visibility .8s;text-align:center}
 .boot.done{opacity:0;visibility:hidden}
-.boot img{width:5.4rem;height:5.4rem;animation:bootin 1.1s var(--ease) both;filter:drop-shadow(0 0 1.6rem rgba(232,146,58,.35))}
+.boot img{width:5.4rem;height:5.4rem;animation:bootin 1.1s var(--ease) both;filter:drop-shadow(0 0 1.6rem rgba(0,229,255,.3))}
 .boot h1{font-weight:300;letter-spacing:.5em;margin-left:.5em;font-size:1.7rem;animation:bootin 1.1s var(--ease) .15s both}
 .boot .bar{width:11rem;margin:0}.boot .bar i{width:100%;animation:load 1.1s var(--ease) both;background:linear-gradient(90deg,var(--cyan),var(--orange))}
 .boot p{font-size:.7rem;color:var(--mute);letter-spacing:.3em;text-transform:uppercase;animation:bootin 1.1s var(--ease) .3s both}
@@ -273,3 +273,8 @@ button[hidden],[hidden]{display:none!important}
 .cam-open .hud *,.cam-open .hud *::before,.cam-open .hud *::after,.cam-open .bgfx,.cam-open #camModal *,.cam-open #camModal *::before,.cam-open #camModal *::after{animation-play-state:paused!important}
 .cam-open #camModal .tab i::after{display:none}
 #camModal .tab em{margin-right:2rem}
+
+/* light on the processor: the looping decoration is off (Performance "high" brings nothing back on purpose) */
+.tab i::after{display:none}
+.pip.on,.panel::before,.panel::after,.callout,.brand h1{animation:none!important}
+.toast,.camchip{backdrop-filter:none}

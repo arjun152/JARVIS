@@ -1,4 +1,3 @@
-
 # ==========================================
 # JARVIS - Git Ignore
 # ==========================================
@@ -63,6 +62,7 @@ htmlcov/
 .nox/
 test-results/
 coverage.xml
+test_report.txt
 
 # IDE and editor settings
 .vscode/
@@ -123,6 +123,7 @@ temp_audio/
 
 # Keep this file itself
 !.gitignore
+
 # Runtime-generated configuration
 config.json
 config.broken.json
@@ -142,4 +143,3 @@ jarvis_ui_state.json
 # Local runtime files
 *.pid
 *.lock.tmp
-test_report.txt

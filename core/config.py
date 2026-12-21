@@ -57,7 +57,9 @@ DEFAULTS: dict[str, Any] = {
     },
     "capsule": {                        # the always-on-top pill with the voice animation
         "enabled": True,
-        "collapse_terminal": True,      # minimise the terminal into the capsule while JARVIS is working
+        "show_on": "wake",              # when the pill appears: "wake" = only after "Hey Jarvis" (default),
+                                        # "voice" = for any voice command (also Right Ctrl / mic button), "always" = always on screen
+        "collapse_terminal": True,      # minimise the JARVIS window when you start a VOICE command (typing never does)
         "voice_interrupt": True,        # start talking over JARVIS and it stops and listens
         "interrupt_sensitivity": 1.0,   # 0.5 = needs louder speech, 2.0 = reacts to quieter speech
         "top_margin": 8,                # pixels from the top edge of the screen
@@ -149,6 +151,8 @@ def validate(config: dict) -> list[str]:
         problems.append("voice.session_idle_timeout_seconds must be 0 (never) or more")
     if not isinstance(v["end_of_speech_silence_seconds"], (int, float)) or not 0.5 <= v["end_of_speech_silence_seconds"] <= 6:
         problems.append("voice.end_of_speech_silence_seconds must be between 0.5 and 6")
+    if config["capsule"]["show_on"] not in ("wake", "voice", "always"):
+        problems.append('capsule.show_on must be "wake", "voice" or "always"')
     if config["automation"]["launch_timeout_seconds"] < 1:
         problems.append("automation.launch_timeout_seconds must be at least 1")
     if not 0 <= config["automation"]["typing_interval_ms"] <= 500:

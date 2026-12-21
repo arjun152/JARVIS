@@ -33,7 +33,7 @@ def create_shortcut(wake: bool = True, shortcut_name: str = "JARVIS.lnk") -> Pat
     lnk_path = desktop / shortcut_name
 
     args = "main.py --ui --wake" if wake else "main.py --ui"
-    icon_path = project_dir / "ui" / "jarvis.ico"
+    icon_path = project_dir / "assets" / "jarvis.ico"
     icon_line = f'$s.IconLocation = "{icon_path}";' if icon_path.exists() else ""
 
     ps_script = (

@@ -259,6 +259,7 @@ class Controller:
         if self._session and not self._busy and not speaking:
             self.end_session()
             return
+        self.events.put(("voice_start", "manual"))       # Right Ctrl / mic button: a voice command begins
         self.voice_toggle()
 
     def followup_listen(self) -> None:

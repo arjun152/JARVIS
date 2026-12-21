@@ -148,6 +148,11 @@ class GestureEngine:
     # ---------------------------------------------------------------- the loop
     def _run(self) -> None:
         try:
+            try:
+                import cv2
+                cv2.setNumThreads(1)                               # small pictures: extra threads only burn processor
+            except Exception:
+                pass
             self._detector = self._detector_factory()
             self._camera = cam.LiveCamera(self._camera_factory(self.source), self._publish)
             self._live = True
@@ -158,7 +163,7 @@ class GestureEngine:
                     break
                 busy = started - self._seen_hand_at < 4.0 or self.mouse_mode
                 watching = self.clock() < self._preview_until
-                interval = 1 / 24 if busy else 1 / 15 if watching else 1 / 8   # relax when nobody is gesturing or looking
+                interval = 1 / 20 if self.mouse_mode else 1 / 15 if busy else 1 / 10 if watching else 1 / 5  # relax when nobody is gesturing or looking
                 self.sleep(max(0.0, interval - (self.clock() - started)))
         except Exception as exc:
             log.warning("Gesture camera stopped: %s", exc)
@@ -196,7 +201,7 @@ class GestureEngine:
             self._t0 = now
         frame = cv2.flip(frame, 1)                                         # mirror, like a selfie: your right is the screen's right
         h, w = frame.shape[:2]
-        small = cv2.resize(frame, (480, max(1, round(480 * h / w)))) if w > 480 else frame   # enough detail for a hand further away
+        small = cv2.resize(frame, (384, max(1, round(384 * h / w)))) if w > 384 else frame   # enough detail for a hand further away
         lm = self._detector.detect(small, int((now - self._t0) * 1000))
         gcfg = self.cfg.get("gestures", {})
         self.tracker.hold = float(gcfg.get("hold_seconds", 0.7))

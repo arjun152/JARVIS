@@ -18,6 +18,8 @@ from ai.llm import PROVIDERS, provider_model, set_provider_model, switch_client
 from core import secrets
 from ui import dock, hud
 from ui.capsule import Capsule, caption_for
+from ui.pill import PillPolicy
+from ui.terminal_camera import TerminalCamera
 from voice import stt
 from voice.interrupt import SpeechInterrupter
 
@@ -54,7 +56,7 @@ class JarvisTerminal(App):
     """
     BINDINGS = [("f2", "talk", "Talk"), ("escape", "halt", "Stop"), ("ctrl+q", "quit", "Quit"),
                 ("f3", "dock", "Dock"), ("f4", "pin", "Pin"), ("f5", "reserve", "Reserve"),
-                ("f6", "window", "Window"), ("pageup", "scroll_up", "Scroll up"),
+                ("f6", "window", "Window"), ("f7", "camera", "Camera"), ("pageup", "scroll_up", "Scroll up"),
                 ("pagedown", "scroll_down", "Scroll down")]
 
     def __init__(self, controller, wake_listener=None):
@@ -71,12 +73,15 @@ class JarvisTerminal(App):
         self.pinned, self.reserve = True, True
         self.followup = True         # after a spoken exchange, keep listening (conversation mode)
         self.capsule = None          # the always-on-top pill (ui/capsule.py)
+        self.pill = PillPolicy(lambda: self._cfg().get("capsule", {}))
         self.interrupter = None      # stops JARVIS when you talk over it (voice/interrupt.py)
         self.step_text, self.last_reply = "", ""
         self.was_active = False
         self.by_voice = False
         self._rctrl_down = self._rctrl_clean = False
         self._last_cfg_sync = 0.0
+        self._last_draw = 0.0
+        self.camera = TerminalCamera(self)
 
     # ----- setup -----
     def _cfg(self) -> dict:
@@ -114,6 +119,11 @@ class JarvisTerminal(App):
         self.set_interval(FRAME_SECONDS, self.frame)
         threading.Thread(target=self.watch_levels, daemon=True).start()
         self.start_capsule()
+        if self._cfg().get("gestures", {}).get("enabled"):
+            self.camera.start(view=False)                 # it was on last time; /camera view shows the video
+
+    def action_camera(self):
+        self.camera.show()
 
     # ----- the capsule -----
     def start_capsule(self):
@@ -122,37 +132,49 @@ class JarvisTerminal(App):
         if cap.get("enabled", True) and dock.available() and not Capsule.available():
             self.st.say("SYS", "The capsule needs Pillow. Run: .venv\\Scripts\\pip install pillow  (then restart).", hud.ORANGE)
         if cap.get("enabled", True) and Capsule.available():
-            self.capsule = Capsule(cfg, on_click=self.capsule_click, on_hide=lambda: self.set_capsule(False))
-            self.capsule.start()
+            self._make_capsule()
         if cap.get("voice_interrupt", True) and self.ctl.voice is not None:
             self.interrupter = SpeechInterrupter(self.ctl, cfg)
             self.interrupter.start()
 
+    def _make_capsule(self):
+        # created hidden unless it is meant to be always on screen: it appears when you say "Hey Jarvis"
+        self.capsule = Capsule(self._cfg(), on_click=self.capsule_click, on_hide=self.capsule_hide,
+                               start_visible=self.pill.mode() == "always")
+        self.capsule.start()
+
     def set_capsule(self, on):
-        if self.capsule is None and on and Capsule.available():
-            self.capsule = Capsule(self._cfg(), on_click=self.capsule_click, on_hide=lambda: self.set_capsule(False))
-            self.capsule.start()
-        elif self.capsule is not None:
-            self.capsule.set_visible(on)
         self._cfg().setdefault("capsule", {})["enabled"] = bool(on)
+        if on and self.capsule is None and Capsule.available():
+            self._make_capsule()
+        if not on:
+            self.pill.dismiss()
+
+    def capsule_hide(self):
+        """Right-click on the pill."""
+        if self.pill.mode() == "always":
+            self.set_capsule(False)
+        else:
+            self.pill.dismiss()
 
     def capsule_click(self):
-        """Clicking the capsule brings the terminal back (and stays out of the way until the next request)."""
-        self.was_active = True
+        """Clicking the capsule brings the terminal back."""
         dock.bring_back(self.hwnd)
 
+    def voice_started(self, kind):
+        """The person began a voice command ("wake" = Hey Jarvis, "manual" = Right Ctrl or the mic key)."""
+        if self.pill.voice_start(kind, time.monotonic()) and self.capsule is not None:
+            if self.hwnd and not dock.is_minimized(self.hwnd):
+                dock.minimize(self.hwnd)           # typing never gets here, so typing never minimises
+
     def drive_capsule(self, state, level, spectrum):
-        if self.capsule is None:
-            return
         tail = (self.st.partial or self.last_reply or "")[-90:] if state == "speaking" else ""
-        caption = caption_for(state, self.step_text, tail)
-        self.capsule.update(state, level, spectrum, caption)
+        if self.capsule is not None:
+            self.capsule.update(state, level, spectrum, caption_for(state, self.step_text, tail))
+            self.capsule.set_visible(self.pill.should_show(state, bool(self.ctl.session_active), time.monotonic()))
         active = state != "idle"
         if active and not self.was_active:                       # a new request has just started
             self.step_text = ""
-            cap = self._cfg().get("capsule", {})
-            if cap.get("collapse_terminal", True) and self.hwnd and not dock.is_minimized(self.hwnd):
-                dock.minimize(self.hwnd)
         self.was_active = active
 
     def watch_levels(self):
@@ -187,6 +209,7 @@ class JarvisTerminal(App):
             pass
 
     def on_unmount(self):
+        self.camera.shutdown()
         for part in (self.capsule, self.interrupter):
             if part is not None:
                 part.stop()
@@ -278,12 +301,18 @@ class JarvisTerminal(App):
             self.handle_event(kind, payload)
         state, level = self.ctl.visual_state(), self.ctl.visual_level()
         spectrum = self.ctl.visual_spectrum()
+        self.camera.pump()
         self.st.tick(state, level, spectrum)
         self.drive_capsule(state, level, spectrum)
         now = time.monotonic()
         if now - self._last_cfg_sync > 1.0:
             self._last_cfg_sync = now
             self.sync_config()
+        # redraw less when nothing moves, and least while the camera window needs the processor
+        gap = 0.5 if self.camera.viewing else 0.2 if state == "idle" else 0.0
+        if now - self._last_draw < gap:
+            return
+        self._last_draw = now
         view = self.query_one("#hud")
         w, h = view.size.width, view.size.height
         if w < 20 or h < 8:
@@ -296,6 +325,8 @@ class JarvisTerminal(App):
             self.step_text = str(payload)
         elif kind == "reply" and payload:
             self.last_reply = str(payload)
+        if kind in ("wake", "voice_start"):
+            self.voice_started("wake" if kind == "wake" else "manual")
         if kind == "heard":
             self.by_voice = True
         elif kind == "confirm":
@@ -403,8 +434,10 @@ class JarvisTerminal(App):
             self.line("/keys   every provider, key slot and model\n/key groq 2   store a key in slot 2 (/key groq new = next free slot)\n"
                       "/delkey groq 2   remove one stored key\n/provider groq 2   switch the main AI and key (also: say \"switch to groq 2\")\n"
                       "/capsule on|off   the always-on-top voice pill\n/interrupt on|off   talk over JARVIS to stop it\n/signin   open Chrome on the JARVIS profile to sign in to Google\n/model [NAME]   show or change the main provider's model\n/stt offline|cloud|auto\n/idle SECONDS\n/pause SECONDS\n"
-                      "/conversation\n/followup\n/glyphs safe|braille|auto\n/clear\n\n"
+                      "/conversation\n/followup\n/glyphs safe|braille|auto\n/camera on|off|view|list (F7 shows the video)\n/mouse on|off   air mouse\n/gestures   list every hand sign\n/clear\n\n"
                       "Try: set volume to 40, increase brightness, mute")
+        elif text.split(" ")[0].lower() in ("/camera", "/mouse", "/gestures"):
+            self.camera.command(text)
         elif text == "/clear":
             self.st.lines.clear()
             self.st.scroll = 0

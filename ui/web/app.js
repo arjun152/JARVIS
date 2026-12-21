@@ -29,7 +29,7 @@ async function poll() {
       if (performance.now() - lostSince > 20000) window.close();
     }
   }
-  setTimeout(poll, document.hidden ? 800 : camIsOpen() ? 350 : S && S.state !== "idle" ? 60 : 160);
+  setTimeout(poll, document.hidden ? 800 : camIsOpen() ? 350 : S && S.state !== "idle" ? 100 : 400);
 }
 
 /* ---------------------------------------------------------------- state -> DOM */
@@ -669,16 +669,18 @@ function frameGap() {                                                  // ms bet
   const mode = S ? S.perf : "auto", busy = S && (S.state !== "idle" || S.level > .02);
   if (document.body.classList.contains("modal-open")) return 66;      // a panel covers the globe: 15 frames a second is plenty
   if (mode === "high") return 15;
-  if (mode === "low") return busy ? 50 : 90;
-  return busy ? 33 : 50;                                               // auto: 30 fps when there is something to show, 20 when resting
+  if (mode === "low") return busy ? 80 : 200;
+  if (!document.hasFocus()) return 200;                                // you are working in another window
+  return 33;                                                           // auto: a steady 30 fps while you are looking at it
 }
 function governor(costMs) {
   G.cost = lerp(G.cost, costMs, .08);
   const mode = S ? S.perf : "auto";
   if (mode === "low") G.lvl = 2; else if (mode === "high") G.lvl = 0;
   else if (++frames % 30 === 0) {
-    if (G.cost > 9 && G.lvl < 3) G.lvl++; else if (G.cost < 3.5 && G.lvl > 0) G.lvl--;     // lighten when it costs too much, restore when cheap
+    if (G.cost > 9 && G.lvl < 3) G.lvl++; else if (G.cost < 3.5 && G.lvl > 1) G.lvl--;     // lighten when it costs too much, restore when cheap
   }
+  if (mode !== "high") G.lvl = Math.max(1, G.lvl);                    // auto: lighter detail pays for the smoother motion
   G.stride = [1, 2, 2, 3][G.lvl];
   const want = G.lvl >= 1 ? 1 : 1.5;
   if (want !== dprLevel) { dprLevel = want; fit(); }

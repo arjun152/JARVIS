@@ -258,12 +258,12 @@ class _LayeredSurface:
 
 
 class Capsule:
-    def __init__(self, cfg: dict, on_click=None, on_hide=None):
+    def __init__(self, cfg: dict, on_click=None, on_hide=None, start_visible: bool = True):
         cap = cfg.get("capsule", {})
         self.model = CapsuleModel(float(cap.get("idle_hold_seconds", 3.0)))
         self.top = int(cap.get("top_margin", 8))
         self.on_click, self.on_hide = on_click, on_hide
-        self.visible = True
+        self.visible = bool(start_visible)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self.ready = threading.Event()
@@ -303,6 +303,8 @@ class Capsule:
         except Exception:
             pass
         root = tk.Tk()
+        if not self.visible:
+            root.withdraw()                                         # on-demand pill: never flashes on screen at start-up
         root.overrideredirect(True)
         root.attributes("-topmost", True)
         root.update_idletasks()
@@ -324,7 +326,7 @@ class Capsule:
         root.bind("<Button-1>", lambda e: self.on_click and self.on_click())
         root.bind("<Button-3>", lambda e: self.on_hide and self.on_hide())
         self.ready.set()
-        state = {"shown": True, "raise": 0.0, "still": False}
+        state = {"shown": bool(self.visible), "raise": 0.0, "still": False}
 
         def tick():
             started = time.monotonic()
