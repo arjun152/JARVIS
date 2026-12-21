@@ -1,68 +1,72 @@
-# JARVIS | Windows Desktop AI Assistant
+ <div align="center">
 
-**An intelligent desktop assistant that brings AI, voice interaction, automation, and gesture control together in one Windows application.**
+<img src="assets/jarvis_mark.png" width="150" alt="JARVIS logo">
 
-JARVIS is a Python-based Windows desktop assistant designed to make everyday computer interaction more natural, accessible, and productive. It combines AI-powered assistance, speech processing, desktop automation, browser interaction, camera-based gesture recognition, and a custom desktop interface within a modular architecture.
+# JARVIS
 
-The project focuses on integrating multiple capabilities into a unified desktop environment rather than relying on separate applications for every task.
+### Intelligence at your command.
 
-**Repository:** [github.com/arjun152/JARVIS](https://github.com/arjun152/JARVIS)
+**A Windows desktop AI assistant.**
+
+Voice · Vision · Gestures · Automation · Intelligence
+
+[![Platform](https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square)](https://www.microsoft.com/windows)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![License](https://img.shields.io/badge/License-MIT-white?style=flat-square)](LICENSE)
+
+[Explore Features](#features) · [Installation](#installation) · [Configuration](#configuration)
+
+</div>
 
 ---
 
-## Table of Contents
+## The Interface
 
-- [Overview](#overview)
-- [Features](#features)
-- [Technology Stack](#technology-stack)
-- [Architecture](#architecture)
-- [Project Structure](#project-structure)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [AI Integration](#ai-integration)
-- [Voice Interaction](#voice-interaction)
-- [Gesture Recognition](#gesture-recognition)
-- [Desktop Automation](#desktop-automation)
-- [Browser Automation](#browser-automation)
-- [Offline Speech Recognition](#offline-speech-recognition)
-- [Terminal Controls](#terminal-controls)
-- [Security and Privacy](#security-and-privacy)
-- [Development and Testing](#development-and-testing)
-- [Troubleshooting](#troubleshooting)
-- [Project Status](#project-status)
-- [Future Development](#future-development)
-- [Contributing](#contributing)
-- [License](#license)
+JARVIS brings AI assistance, voice interaction, visual intelligence and desktop automation into one unified Windows experience.
+
+<div align="center">
+
+### Main Interface
+
+<img src="assets/screenshots/main-interface.png" width="100%" alt="JARVIS main desktop interface">
+
+### Gesture Interface
+
+<img src="assets/screenshots/gesture-interface.png" width="100%" alt="JARVIS gesture interface">
+
+### JARVIS Terminal
+
+<img src="assets/screenshots/terminal-interface.png" width="100%" alt="JARVIS terminal interface">
+
+</div>
 
 ---
 
 ## Overview
 
-JARVIS is built around the idea of a desktop environment that can understand commands, respond intelligently, and perform useful actions.
+JARVIS is a Python-based Windows desktop assistant designed to make everyday computer interaction more natural, intelligent and productive.
 
-It combines several independent modules into one application:
+Instead of relying on separate applications for different tasks, JARVIS brings multiple capabilities together through a modular architecture and a custom desktop environment.
 
-- AI-powered natural language interaction.
-- Voice recognition and speech synthesis.
-- Windows desktop and application automation.
-- Browser interaction and web-related tasks.
+It combines:
+
+- AI-powered natural language assistance.
+- Voice recognition, wake-word detection and speech synthesis.
+- Smart voice-activated desktop pill.
+- Adaptive animated globe with performance controls.
 - Camera-based hand gesture recognition.
 - Screen inspection and AI vision assistance.
+- Windows desktop and application automation.
+- Browser and WhatsApp-related automation.
 - Voice-controlled drawing and dictation.
-- A custom desktop HUD, terminal, and dock interface.
-
-The application follows a modular design, allowing individual components to be maintained, extended, and improved independently.
-
----
+- Custom HUD, terminal and dock.
+- Optional offline speech recognition.
 
 ## Features
 
-### 1. AI-Powered Assistance
+### 01. AI-Powered Assistance
 
-JARVIS integrates supported AI providers to process natural language requests and generate contextual responses.
-
-Capabilities include:
+JARVIS integrates supported AI providers, including Groq, to process natural language requests and generate contextual responses.
 
 - AI-powered conversations.
 - Natural language command processing.
@@ -70,11 +74,9 @@ Capabilities include:
 - Provider-based AI integration.
 - Screen-related AI assistance.
 
-### 2. Voice Interaction
+### 02. Voice Interaction
 
-Interact with JARVIS using speech instead of relying entirely on keyboard input.
-
-Features include:
+Interact with JARVIS through speech rather than relying entirely on keyboard input.
 
 - Wake-word detection.
 - Speech-to-text processing.
@@ -83,70 +85,108 @@ Features include:
 - Voice-controlled commands.
 - Configurable speech recognition modes.
 
-### 3. Desktop Automation
+**Push-to-talk:** `Right Ctrl`
 
-JARVIS can interact with the Windows environment and automate supported desktop tasks.
+Wake-word detection is disabled by default. Enable it in the voice configuration to use the "Hey JARVIS" activation phrase.
 
-Features include:
+### 03. Smart Desktop Pill
 
-- Application launching.
+The JARVIS pill provides a compact interface for voice activity without remaining permanently visible.
+
+- Hidden by default.
+- Appears when the configured voice trigger activates JARVIS.
+- Remains visible during listening, processing and speech output.
+- Can remain visible while a conversation is active.
+- Automatically disappears after activity ends.
+- Right-click to hide it until the next voice command.
+- Supports configurable visibility modes.
+- Can minimize the JARVIS window when a voice command starts. Typing does not trigger minimization.
+
+The pill supports configurable visibility behavior through the `capsule` section of the configuration file.
+
+Example configuration:
+
+```json
+{
+  "capsule": {
+    "show_on": "voice"
+  }
+}
+```
+
+Supported visibility settings:
+
+| Setting | Behaviour |
+|---|---|
+| `wake` | Show after the configured wake-word trigger |
+| `voice` | Show for voice commands, including Right Ctrl and microphone activation |
+| `always` | Keep the pill visible |
+
+The default mode is `wake`. Wake-word detection itself is disabled by default, so enable it in the voice configuration if you want to activate JARVIS by saying "Hey JARVIS".
+
+The pill also supports an `enabled` setting and configurable idle display duration.
+
+### 04. Adaptive Animated Globe
+
+The animated globe uses adjustable performance modes to balance visual smoothness and resource usage.
+
+Terminal commands:
+
+| Command | Behaviour |
+|---|---|
+| `/perf auto` | Automatically adapts performance to the PC |
+| `/perf high` | Selects the smoothest mode, targeting 60 FPS |
+| `/perf low` | Selects the lightest CPU usage mode |
+
+Actual rendering performance depends on hardware, system load and rendering conditions.
+
+### 05. Gesture Recognition
+
+JARVIS includes a camera-based hand gesture recognition system powered by computer vision.
+
+- Real-time hand tracking.
+- Hand landmark detection.
+- Gesture classification.
+- Gesture-based desktop controls.
+- Middle-pinch gesture support.
+- Camera source handling and fallback logic.
+
+### 06. Screen Assistance
+
+JARVIS includes screen inspection and AI vision-based assistance for supported workflows.
+
+### 07. Desktop Automation
+
+Interact with supported Windows applications and automate desktop operations.
+
+- Application launching and management.
+- Keyboard interactions.
+- Text input automation.
 - System-level interactions.
-- Keyboard and text automation.
-- Desktop command execution.
-- Automation through modular skills.
+- Supported desktop workflows.
 
-### 4. Browser Automation
+### 08. Browser Automation
 
-Browser-related functionality allows JARVIS to interact with supported browser workflows.
-
-Features include:
+Browser-related functionality provides supported web interactions and automation workflows.
 
 - Browser sessions.
 - Web interaction.
 - Browser automation.
 - WhatsApp-related automation.
 
-### 5. Gesture Recognition
-
-JARVIS includes camera-based hand gesture recognition.
-
-The gesture module uses computer vision to detect hand landmarks and classify supported gestures.
-
-Features include:
-
-- Real-time hand tracking.
-- Gesture classification.
-- Gesture-based desktop controls.
-- Middle-pinch gesture support.
-- Camera source handling and fallback logic.
-
-### 6. Screen Assistance
-
-JARVIS includes screen inspection and AI vision-based assistance for supported workflows.
-
-### 7. Voice-Controlled Drawing
+### 09. Voice-Controlled Drawing
 
 JARVIS supports voice-controlled drawing actions through Windows Paint.
 
-### 8. Dictation
+### 10. Dictation
 
-Use speech recognition to enter text through dictation controls.
+Convert speech into text through supported dictation controls.
 
-### 9. Custom Desktop Interface
+### 11. Offline Speech Recognition
 
-JARVIS includes a custom interface designed around a technical desktop assistant aesthetic.
+Optional offline speech recognition is supported through Faster-Whisper.
 
-Interface components include:
-
-- Desktop HUD.
-- Terminal interface.
-- Dock.
-- Voice visual elements.
-- Application controls.
-
-### 10. Offline Speech Recognition
-
-Optional offline speech recognition is supported through Faster-Whisper, allowing supported speech-processing tasks to run locally after the required model is downloaded.
+After installing the optional dependencies and downloading the required model, supported speech-processing tasks can run locally.
 
 ---
 
@@ -154,118 +194,79 @@ Optional offline speech recognition is supported through Faster-Whisper, allowin
 
 | Technology | Purpose |
 |---|---|
-| Python | Core application development |
-| Groq and supported AI providers | AI-powered assistance |
+| Python | Core application |
+| Groq and supported AI providers | AI assistance |
 | Speech recognition libraries | Voice input |
-| Text-to-speech libraries | Voice responses |
+| Text-to-speech libraries | Voice output |
 | MediaPipe | Hand landmark detection |
 | OpenCV | Camera and image processing |
 | Faster-Whisper | Optional offline speech recognition |
 | Tkinter | Desktop interface |
 | Keyring | Secure credential storage |
 | Windows APIs and automation libraries | Desktop interaction |
-| Git | Version control |
-| GitHub | Source code hosting |
+| Git and GitHub | Version control and hosting |
 
-*The exact dependencies and integrations are defined by the project's dependency files.*
-
----
+The exact dependencies and integrations are defined by the project's dependency files.
 
 ## Architecture
 
-JARVIS follows a modular architecture in which different responsibilities are separated into dedicated components.
+JARVIS follows a modular architecture that separates different application responsibilities.
 
 ```text
-                   JARVIS
-                      |
-          +-----------+-----------+
-          |                       |
-      AI ENGINE               VOICE SYSTEM
-          |                       |
-    AI Providers             Speech Input
-    Agent Logic              Wake Word
-    AI Responses             Speech Output
-          |                       |
-          +-----------+-----------+
-                      |
-                CORE SYSTEM
-                      |
-          +-----------+-----------+
-          |           |           |
-      AUTOMATION   BROWSER     GESTURES
-          |           |           |
-       Windows       Web       Camera
-       Control     Actions    Recognition
-          |           |           |
-          +-----------+-----------+
-                      |
-                 USER INTERFACE
-                      |
-              HUD / Terminal / Dock
+                         JARVIS
+                            |
+             +--------------+--------------+
+             |                             |
+         AI ENGINE                    VOICE SYSTEM
+             |                             |
+       AI Providers                  Speech Input
+       Agent Logic                   Wake Word
+       AI Responses                  Speech Output
+             |                             |
+             +--------------+--------------+
+                            |
+                        CORE SYSTEM
+                            |
+          +-----------------+-----------------+
+          |                 |                 |
+      AUTOMATION          BROWSER           GESTURES
+          |                 |                 |
+      Windows             Web              Camera
+      Control            Actions         Recognition
+          |                 |                 |
+          +-----------------+-----------------+
+                            |
+                       USER INTERFACE
+                            |
+                 HUD / Pill / Terminal / Dock
 ```
-
-Individual modules communicate through the application's core logic and supported interfaces.
-
----
 
 ## Project Structure
 
 ```text
 JARVIS/
 │
-├── ai/
-│   └── AI providers, agents and response logic
+├── ai/                 # AI providers, agents and response logic
+├── assets/             # Icons, images and interface assets
+├── automation/         # Windows and desktop automation
+├── browser/            # Browser-related functionality
+├── core/               # Configuration, logging, memory and secrets
+├── gesture/            # Camera-based gesture recognition
+├── skills/             # JARVIS skills and commands
+├── tests/              # Automated tests
+├── tools/              # Development utilities
+├── ui/                 # HUD, pill, terminal and interface
+├── voice/              # Speech input, output and wake-word detection
 │
-├── assets/
-│   └── Icons, images and interface assets
+├── main.py             # Main application entry point
+├── JARVIS.bat          # Main application launcher
+├── setup.bat           # Initial environment setup
+├── run.bat             # Application runner
 │
-├── automation/
-│   └── Windows and desktop automation
-│
-├── browser/
-│   └── Browser-related functionality
-│
-├── core/
-│   └── Configuration, logging, memory and secrets
-│
-├── gesture/
-│   └── Camera-based gesture recognition
-│
-├── skills/
-│   └── JARVIS skills and commands
-│
-├── tests/
-│   └── Automated tests
-│
-├── tools/
-│   └── Development utilities
-│
-├── ui/
-│   └── Desktop HUD, terminal and interface
-│
-├── voice/
-│   └── Speech input, output and wake-word detection
-│
-├── main.py
-│   └── Main application entry point
-│
-├── JARVIS.bat
-│   └── Main application launcher
-│
-├── setup.bat
-│   └── Initial environment setup
-│
-├── run.bat
-│   └── Application runner
-│
-├── requirements.in
-│   └── Direct dependencies
-│
-├── requirements.lock
-│   └── Locked dependencies
+├── requirements.in     # Direct dependencies
+├── requirements.lock   # Locked dependencies
 │
 └── README.md
-    └── Project documentation
 ```
 
 ---
@@ -283,19 +284,17 @@ JARVIS/
 ### Software
 
 - Windows 10 or later.
-- Python 3.11 recommended.
+- Python 3.11 or later recommended.
 - Git.
 - Required Python packages.
 
-Some features may require additional hardware, Windows permissions, or external service credentials.
-
----
+Some features may require additional hardware, Windows permissions or external service credentials.
 
 ## Installation
 
-### Step 1: Clone the Repository
+### 1. Clone the repository
 
-Open PowerShell and execute:
+Open PowerShell:
 
 ```powershell
 git clone https://github.com/arjun152/JARVIS.git
@@ -307,7 +306,7 @@ Navigate to the project directory:
 cd JARVIS
 ```
 
-### Step 2: Set Up the Environment
+### 2. Set up the environment
 
 Run the setup script:
 
@@ -315,11 +314,9 @@ Run the setup script:
 .\setup.bat
 ```
 
-The setup script is responsible for preparing the Python virtual environment, installing the locked dependencies, and downloading the wake-word model.
+The setup script prepares the Python virtual environment, installs the locked dependencies and downloads the wake-word model.
 
-### Step 3: Launch JARVIS
-
-Run:
+### 3. Launch JARVIS
 
 ```powershell
 .\JARVIS.bat
@@ -331,9 +328,7 @@ Alternatively:
 .\run.bat
 ```
 
-### Step 4: Run Diagnostics
-
-To execute the application's diagnostic check:
+### 4. Run diagnostics
 
 ```powershell
 .\run.bat --check
@@ -343,15 +338,15 @@ To execute the application's diagnostic check:
 
 ## Configuration
 
-JARVIS uses external runtime configuration to keep personal settings separate from the source code.
+JARVIS stores runtime configuration separately from the source repository.
 
-The Windows runtime configuration directory is:
+**Configuration directory:**
 
 ```text
 %APPDATA%\Jarvis\
 ```
 
-The configuration file is:
+**Configuration file:**
 
 ```text
 %APPDATA%\Jarvis\config.json
@@ -359,15 +354,13 @@ The configuration file is:
 
 Configuration and credentials should be managed through the application's supported settings interface.
 
-Do not manually publish personal configuration files or credentials.
-
----
+Do not publish personal configuration files or credentials.
 
 ## AI Integration
 
 JARVIS supports AI-powered functionality through configured providers, including Groq.
 
-To configure AI functionality:
+To configure an AI provider:
 
 1. Launch JARVIS.
 2. Open the supported settings interface.
@@ -379,15 +372,11 @@ To configure AI functionality:
 
 JARVIS uses Python's `keyring` package with Windows Credential Manager for supported secret storage.
 
-This keeps API credentials separate from the public source code.
+This keeps API credentials separate from public source code.
 
 Users must supply their own API credentials. Availability and functionality depend on the selected provider and its service limits.
 
----
-
 ## Voice Interaction
-
-JARVIS supports multiple voice interaction mechanisms.
 
 | Feature | Description |
 |---|---|
@@ -400,19 +389,15 @@ JARVIS supports multiple voice interaction mechanisms.
 
 ### Push-to-Talk
 
-The default push-to-talk shortcut is:
+Default shortcut:
 
 ```text
 Right Ctrl
 ```
 
-Other keyboard shortcuts are listed in the terminal controls section.
-
----
+Voice commands can also be initiated through supported microphone controls.
 
 ## Gesture Recognition
-
-JARVIS includes a dedicated gesture recognition module.
 
 The gesture system uses camera input and computer vision to identify supported hand gestures.
 
@@ -424,7 +409,7 @@ Its main components include:
 - Gesture-to-action mapping.
 - Gesture processing and control logic.
 
-The implementation is organized inside:
+Implementation:
 
 ```text
 gesture/
@@ -436,9 +421,7 @@ Automated gesture tests are located inside:
 tests/
 ```
 
-Camera availability, lighting, positioning, and processing performance can influence recognition quality.
-
----
+Camera availability, lighting, positioning and processing performance can influence recognition quality.
 
 ## Desktop Automation
 
@@ -452,41 +435,35 @@ Its responsibilities include:
 - System-level controls.
 - Supported desktop workflows.
 
-Automation functionality is organized inside:
+Implementation:
 
 ```text
 automation/
 ```
 
----
-
 ## Browser Automation
 
 JARVIS includes a browser module for supported web-related interactions and automation workflows.
 
-The browser functionality is organized inside:
+Implementation:
 
 ```text
 browser/
 ```
 
-Browser automation may depend on browser availability, configuration, and supported integrations.
-
----
+Browser automation may depend on browser availability, configuration and supported integrations.
 
 ## Offline Speech Recognition
 
 JARVIS supports optional offline speech recognition using Faster-Whisper.
 
-### Installation
-
-Run:
+### Install
 
 ```powershell
 .\install_offline_stt.bat
 ```
 
-### Enable Offline Recognition
+### Enable offline recognition
 
 Inside the JARVIS terminal:
 
@@ -494,7 +471,7 @@ Inside the JARVIS terminal:
 /stt offline
 ```
 
-### Switch to Cloud Recognition
+### Switch to cloud recognition
 
 ```text
 /stt cloud
@@ -508,23 +485,26 @@ Offline recognition may require additional storage and processing resources.
 
 ## Terminal Controls
 
-JARVIS provides keyboard shortcuts for supported interface and voice controls.
+### Keyboard Shortcuts
 
 | Shortcut | Action |
 |---|---|
 | Right Ctrl | Push-to-talk |
 | Esc | Stop |
 | F3 | Dock / Undock |
-| F4 | Pin Interface |
+| F4 | Pin interface |
 | Ctrl + Q | Quit |
 
-### Additional Commands
+### Terminal Commands
 
 | Command | Description |
 |---|---|
 | `/key` | Store a Groq API key |
 | `/stt offline` | Switch to offline speech recognition |
 | `/stt cloud` | Switch to cloud speech recognition |
+| `/perf auto` | Automatically adapt performance |
+| `/perf high` | Select the smoothest performance mode |
+| `/perf low` | Select the lowest-resource performance mode |
 
 Available commands may vary depending on the current application configuration.
 
@@ -532,7 +512,7 @@ Available commands may vary depending on the current application configuration.
 
 ## Security and Privacy
 
-Security is an important consideration when building an application that interacts with AI services, desktop applications, and user data.
+Security is important for an application that interacts with AI services, desktop applications and user data.
 
 JARVIS follows these practices:
 
@@ -540,7 +520,7 @@ JARVIS follows these practices:
 - Runtime configuration is stored outside the source repository.
 - Sensitive local settings are excluded through `.gitignore`.
 - Users provide their own external API credentials.
-- Temporary files, virtual environments, and local runtime data should not be committed.
+- Temporary files, virtual environments and local runtime data should not be committed.
 
 ### Important Security Notice
 
@@ -557,39 +537,37 @@ Never publish:
 - Private browser data.
 - Sensitive local documents.
 
----
-
 ## Development and Testing
 
-JARVIS is structured to support independent development and testing of its individual modules.
+JARVIS is structured to support independent development and testing of its modules.
 
-The project includes automated tests under:
+Automated tests are located inside:
 
 ```text
 tests/
 ```
 
-### Run a Specific Test Module
+### Run a specific test module
 
-For example, to run the gesture recognition tests:
+For example, gesture recognition tests:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest tests.test_gestures -v
 ```
 
-### Run the Full Test Suite
+### Run the full test suite
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -v
 ```
 
-Some tests may require additional hardware, external services, or a compatible Windows environment.
+Some tests may require additional hardware, external services or a compatible Windows environment.
 
----
+See [Manual Testing Documentation](docs/MANUAL_TESTING.md) for additional testing guidance.
 
 ## Troubleshooting
 
-### JARVIS Does Not Start
+### JARVIS does not start
 
 - Verify that Python is installed.
 - Ensure the setup script completed successfully.
@@ -600,31 +578,37 @@ Some tests may require additional hardware, external services, or a compatible W
 .\run.bat --check
 ```
 
-### Microphone Is Not Detected
+### Microphone is not detected
 
 - Check Windows microphone permissions.
 - Verify the default recording device.
 - Ensure no other application is exclusively using the microphone.
 
-### AI Responses Are Not Working
+### AI responses are not working
 
 - Verify your API provider configuration.
 - Check your internet connection.
 - Confirm that your API credentials are valid.
-- Check the provider's service availability and usage limits.
+- Check provider availability and usage limits.
 
-### Gesture Recognition Is Not Working
+### Gesture recognition is not working
 
 - Verify camera permissions.
 - Ensure the camera is available.
 - Check lighting conditions.
 - Keep your hand visible within the camera frame.
 
-### Offline Speech Recognition Is Not Working
+### Offline speech recognition is not working
 
-- Verify that the optional dependencies are installed.
+- Verify that optional dependencies are installed.
 - Ensure the speech model has downloaded successfully.
 - Check available disk space and system memory.
+
+### Animated globe is lagging
+
+- Try `/perf auto` for automatic adjustment.
+- Use `/perf low` if processor usage is too high.
+- Use `/perf high` if your system has sufficient resources.
 
 ---
 
@@ -632,11 +616,17 @@ Some tests may require additional hardware, external services, or a compatible W
 
 **JARVIS is an actively evolving personal desktop assistant project.**
 
-Development focuses on improving modularity, reliability, user interaction, automation capabilities, and the overall desktop experience.
+Development focuses on improving:
 
-Features, integrations, and interface components may change as development continues.
+- Modularity and maintainability.
+- AI capabilities.
+- Voice interaction.
+- Gesture recognition.
+- Desktop and browser automation.
+- Interface responsiveness.
+- Performance and reliability.
 
----
+Features, integrations and interface components may change as development continues.
 
 ## Future Development
 
@@ -651,11 +641,9 @@ Potential areas of continued development include:
 - Performance and reliability improvements.
 - Further desktop interface enhancements.
 
----
-
 ## Contributing
 
-Suggestions, bug reports, and improvements are welcome.
+Suggestions, bug reports and improvements are welcome.
 
 If you would like to contribute:
 
@@ -665,28 +653,28 @@ If you would like to contribute:
 4. Test the affected functionality.
 5. Submit a pull request with a clear description.
 
-Please avoid including API credentials, personal data, or other sensitive information in contributions.
-
----
+Please avoid including API credentials, personal data or other sensitive information in contributions.
 
 ## License
 
 JARVIS is distributed under the **MIT License**.
 
-You are free to use, modify, distribute, and build upon this software under the terms of the license.
+You are free to use, modify, distribute and build upon this software under the terms of the license.
 
-See the [LICENSE](LICENSE) file for the complete license text.
-
----
-
-## Author
-
-**Arjun Nair**
-
-GitHub: [@arjun152](https://github.com/arjun152)
-
-Project: [JARVIS](https://github.com/arjun152/JARVIS)
+See [LICENSE](LICENSE) for the complete license text.
 
 ---
 
-*Built with Python, AI, automation, and a vision for a more intelligent desktop experience.*
+<div align="center">
+
+<img src="assets/jarvis_mark.png" width="85" alt="JARVIS">
+
+**JARVIS**
+
+*Intelligence at your command.*
+
+Built with Python, AI, automation and a vision for a more intelligent desktop experience.
+
+[GitHub Repository](https://github.com/arjun152/JARVIS)
+
+</div>
