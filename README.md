@@ -10,6 +10,7 @@
 
 Voice · Vision · Gestures · Automation · Intelligence
 
+[![CI](https://github.com/arjun152/JARVIS/actions/workflows/ci.yml/badge.svg)](https://github.com/arjun152/JARVIS/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-white?style=flat-square)](LICENSE)
@@ -562,6 +563,8 @@ For example, gesture recognition tests:
 ```
 
 Some tests may require additional hardware, external services or a compatible Windows environment.
+
+Every push to `main` also runs the lint and test checks automatically on GitHub Actions (see the CI badge at the top).
 
 See [Manual Testing Documentation](docs/MANUAL_TESTING.md) for additional testing guidance.
 
