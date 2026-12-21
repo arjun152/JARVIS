@@ -14,6 +14,8 @@ Voice · Vision · Gestures · Automation · Intelligence
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-white?style=flat-square)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/arjun152/JARVIS?style=flat-square)](https://github.com/arjun152/JARVIS/commits/main)
+[![Code style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json&style=flat-square)](https://github.com/astral-sh/ruff)
 
 [Explore Features](#features) · [Installation](#installation) · [Configuration](#configuration)
 
