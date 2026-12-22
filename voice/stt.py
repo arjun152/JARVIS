@@ -99,7 +99,11 @@ def transcribe(wav_bytes: bytes, cfg: dict, sleep=time.sleep) -> str:
         # The internet is down or Groq is limiting us: use the offline model if it is installed.
         if voice["stt_engine"] != "offline" and offline_available() and _is_connectivity(exc):
             log.warning("Cloud speech failed (%s); using offline speech instead", exc)
-            return _transcribe_offline(wav_bytes, cfg)
+            try:
+                return _transcribe_offline(wav_bytes, cfg)
+            except Exception as offline_error:
+                log.warning("Offline speech also failed (%s)", offline_error)
+                raise exc from offline_error
         raise
 
 

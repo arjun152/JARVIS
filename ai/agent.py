@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 MAX_RESULT_CHARS = 800
 MAX_HISTORY = 14
 FAILED_REPLY = "Sorry, that didn't work."
+CANCELLED_REPLY = "Okay, I left it alone."
 # Tools whose result is private content that would be sent on to the AI service.
 CONTENT_TOOLS = {"clipboard", "readfile"}
 
@@ -301,6 +302,8 @@ class Agent:
             name, kwargs = arg
             if name not in self.registry:
                 return None
+            if not self._allowed(name, kwargs):
+                return CANCELLED_REPLY
             result = self._use(name, **kwargs)
             if result.ok:
                 return result.message
@@ -323,6 +326,8 @@ class Agent:
             return f"Playing {arg}." if result.ok else FAILED_REPLY
         if kind == "close":
             name, save = arg
+            if not save and not self._allowed("close", {"window": name}):
+                return CANCELLED_REPLY
             return "Done." if self._use("saveclose" if save else "close", window=name).ok else FAILED_REPLY
         if kind in ("closetab", "browserclose"):
             return "Done." if self._use(kind).ok else FAILED_REPLY
@@ -343,6 +348,13 @@ class Agent:
         if kind == "look":
             return self._look(arg)
         return None
+
+    def _allowed(self, name: str, kwargs: dict) -> bool:
+        """Quick commands skip the model, so risky tools must ask here too."""
+        if self.registry[name].risk != "confirm":
+            return True
+        details = ", ".join(f"{k}={v!r}" for k, v in kwargs.items())
+        return self.confirm(f"Allow {name}({details})?")
 
     def _look(self, question: str) -> str:
         try:
