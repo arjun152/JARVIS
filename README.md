@@ -1,4 +1,4 @@
- <div align="center">
+<div align="center">
 
 <img src="assets/jarvis_mark.png" width="150" alt="JARVIS logo">
 
@@ -20,6 +20,16 @@ Voice · Vision · Gestures · Automation · Intelligence
 [Explore Features](#features) · [Installation](#installation) · [Configuration](#configuration)
 
 </div>
+
+---
+
+## Demo
+
+
+
+https://github.com/user-attachments/assets/d86b3f2e-6f07-4b75-8ec8-0cbf427641e3
+
+
 
 ---
 
