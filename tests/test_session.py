@@ -52,10 +52,12 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(ctl.session_active)
 
     def test_idle_timeout_is_opt_in(self):
+        from unittest import mock
         ctl = make(session_idle_timeout_seconds=5)
-        ctl.voice_toggle()
-        ctl._last_voice_time = time.monotonic() - 6
-        ctl.check_silence_timeout()
+        with mock.patch("ui.controller.time.monotonic", return_value=500.0):
+            ctl.voice_toggle()
+            ctl._last_voice_time = 494.0          # 6 seconds of silence on a fixed clock
+            ctl.check_silence_timeout()
         self.assertFalse(ctl.recording)
         self.assertFalse(ctl.session_active)
 

@@ -1,14 +1,16 @@
 <!doctype html>
 <html lang="en">
 <head>
+<style>html{background:#141517}</style>
 <meta charset="utf-8">
 <title>JARVIS</title>
+<style>html,body{background:#141517}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="boot" id="boot"><img src="/icon.png" alt=""><h1>JARVIS</h1><div class="bar slim"><i></i></div><p>Starting up</p></div>
+<div class="boot" id="boot"></div>
 <div class="bgfx"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <main class="hud">
@@ -31,7 +33,7 @@
     <div class="panel cyan grow" style="--d:.25s">
       <div class="tab cyan"><b>Transcript</b><i></i><em id="lineCount">0 LINES</em></div>
       <div class="log" id="log"></div>
-      <div class="empty" id="logEmpty"><b>Nothing yet</b><span>Say &ldquo;Hey Jarvis&rdquo;, tap Right Ctrl, or type a request below.</span></div>
+      <div class="empty" id="logEmpty"><b>Nothing yet</b><span>Say &ldquo;<b data-wake style="font:inherit">Hey Jarvis</b>&rdquo;, tap Right Ctrl, or type a request below.</span></div>
     </div>
     <div class="panel cyan" style="--d:.4s">
       <div class="tab cyan"><b>Activity</b><i></i><em>RECENT</em></div>
@@ -42,7 +44,7 @@
   <!-- ===== centre ===== -->
   <section class="center">
     <canvas id="globe"></canvas>
-    <div class="mark"><img src="/icon.png" alt=""><span>JARVIS</span><em>Voice assistant</em><button id="helpBtn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button></div>
+    <div class="mark"><img src="/icon.png" alt=""><span>JARVIS</span><em>Voice assistant</em><button id="helpBtn" title="Help (?)">Help</button></div>
     <div class="callout big" id="cMic"><span class="tag">Mic level</span><div class="val" id="vMic">0.000</div></div>
     <div class="callout small" id="cStt">STT latency<b id="vSttLat">-</b></div>
     <div class="callout small" id="cReply">Reply time<b id="vReplyLat">-</b></div>
@@ -108,8 +110,11 @@
     <div class="mbody">
     <div id="provList"></div>
     <div class="addkey">
-      <select id="akProv"><option value="groq">Groq</option><option value="gemini">Gemini</option></select>
-      <select id="akSlot"><option value="">Current slot</option><option value="new">Next free</option></select>
+      <input id="akProv" list="akProvList" placeholder="Provider name, e.g. groq, gemini, openrouter" autocomplete="off" spellcheck="false">
+      <datalist id="akProvList"><option value="groq"></option><option value="gemini"></option><option value="openrouter"></option></datalist>
+      <input id="akUrl" placeholder="Address (new providers only)" autocomplete="off" spellcheck="false">
+      <input id="akModel" placeholder="Model (new providers only)" autocomplete="off" spellcheck="false">
+      <select id="akSlot"><option value="new">Add new key</option><option value="">Replace current</option></select>
       <input id="akKey" type="password" placeholder="Paste API key" autocomplete="off" spellcheck="false">
       <button class="pill go" id="akSave">Store</button>
     </div>
@@ -143,6 +148,8 @@
     <div class="prov">
       <header><h3>JARVIS voice <small>how it sounds</small></h3><button class="pill go" id="ttsTest">Hear it</button></header>
       <div class="voices" id="ttsList"></div>
+      <div class="rename"><label for="aname">Assistant name</label><input id="aname" maxlength="20" placeholder="e.g. Friday" autocomplete="off" spellcheck="false"><button class="pill go" id="anameSave">Rename</button></div>
+      <div class="note">To wake it, say "<span data-wake>Hey Jarvis</span>".</div>
     </div>
       </div>
   </div>
@@ -208,5 +215,6 @@
 </div>
 <div class="lost" id="lost">Link lost - reopen JARVIS</div>
 <script src="/app.js"></script>
+<script src="/devices.js"></script>
 </body>
 </html>

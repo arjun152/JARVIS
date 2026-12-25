@@ -30,7 +30,7 @@ def set_key(provider: str, key: str) -> None:
     log.info("Stored API key for provider '%s'", provider)
 
 _CACHE: dict = {}
-_CACHE_SECONDS = 5.0
+_CACHE_SECONDS = 60.0
 
 
 def get_key(provider: str) -> str | None:
@@ -62,7 +62,7 @@ def delete_key(provider: str) -> None:
 # ----- several keys per provider ("slots") -----
 # Slot 1 keeps the original name ("groq"), so keys stored before slots existed still work.
 # Slot 2 and up are stored as "groq~2", "groq~3" ... in the same Credential Manager.
-MAX_SLOTS = 9
+MAX_SLOTS = 50
 _ACTIVE: dict[str, int] = {}
 
 

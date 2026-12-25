@@ -6,7 +6,7 @@ Shared by the app window and the terminal, so both behave the same. Plain logic,
     (capsule.show_on = "wake", the default). It disappears a moment after the conversation ends.
       "voice"  = also for the Right Ctrl key and the mic button
       "always" = the old behaviour: a small pill is always on screen
-  * The JARVIS window minimises when you start a voice command (wake word, Right Ctrl or the mic button).
+  * The JARVIS window minimises for the Right Ctrl key or the mic button, not for "Hey Jarvis".
     Typing never minimises it."""
 from __future__ import annotations
 
@@ -45,7 +45,8 @@ class PillPolicy:
             return False
         if self.mode() == "voice" or (self.mode() == "wake" and kind == "wake"):
             self._shown, self._last_active = True, now
-        return bool(self.cfg.get("collapse_terminal", True))
+        # "Hey Jarvis" only opens the pill: the JARVIS window stays exactly as it was
+        return kind != "wake" and bool(self.cfg.get("collapse_terminal", True))
 
     def dismiss(self) -> None:
         """Right-click on the pill: hide it until the next voice command."""

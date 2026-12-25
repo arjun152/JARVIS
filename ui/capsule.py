@@ -1,4 +1,4 @@
-"""The capsule: a small floating pill at the top of the screen with a live voice animation.
+"""The capsule: a small floating pill at the top of the screen with a small live copy of the main window's orb.
 
 Drawing is done with Pillow at 3x size and shrunk (smooth, anti-aliased edges), then shown through a Windows
 layered window with real per-pixel transparency, so there is no jagged outline or coloured fringe.
@@ -13,15 +13,16 @@ import time
 
 from ui import orbmath
 
-CANVAS_W, CANVAS_H, PILL_H = 340, 58, 34
-IDLE_W, ACTIVE_BASE = 84, 152
-BAR_N, IDLE_BARS, PITCH, BAR_W, MAX_BAR = 18, 6, 5.0, 2.6, 18.0
+CANVAS_W, CANVAS_H, PILL_H = 340, 68, 44
+IDLE_W, ACTIVE_BASE = 52, 84
+ORB_D, ORB_DUST, BAND_N = 40, 3200, 18
 CHAR_PX = 6.3
 STATE_WORDS = {"idle": "", "listening": "Listening", "thinking": "Working", "speaking": "Speaking", "error": "Problem"}
-COLORS = {                                   # one calm accent per state
-    "idle": (148, 163, 184), "listening": (52, 211, 153), "thinking": (96, 165, 250),
-    "speaking": (34, 211, 238), "error": (248, 113, 113),
+COLORS = {                                   # the main orb's colours: ember, blue while working, red on a problem
+    "idle": (255, 77, 10), "listening": (255, 115, 15), "thinking": (31, 128, 255),
+    "speaking": (255, 115, 15), "error": (217, 13, 13),
 }
+ORB_SPEED = {"idle": 0.7, "listening": 1.1, "thinking": 0.4, "speaking": 0.4, "error": 0.4}
 INK = (232, 236, 241)
 
 
@@ -45,14 +46,15 @@ def _mix(a, b, t):
 
 
 class CapsuleModel:
-    """Fluid motion: the width follows a damped spring, the bars rise fast and fall gently."""
+    """Fluid motion: the width follows a damped spring, the voice bands rise fast and fall gently."""
 
     def __init__(self, hold_seconds: float = 3.0):
         self.hold = float(hold_seconds)
         self.state, self.level, self.spectrum, self.caption = "idle", 0.0, [], ""
         self.width, self._vel = float(IDLE_W), 0.0
-        self.bars = [0.1] * BAR_N
+        self.bars = [0.1] * BAND_N
         self.color = COLORS["idle"]
+        self.phase = 0.0                          # how far the orb has swirled
         self._last_active, self._last_t = -1e9, None
 
     def update(self, state: str, level: float, spectrum, caption: str, now: float) -> None:
@@ -86,20 +88,24 @@ class CapsuleModel:
 
         frame = orbmath.orb_frame(self.state, now, self.level, self.spectrum)
         raw = frame["bars"]
-        target = [raw[int(i * len(raw) / BAR_N)] for i in range(BAR_N)]
+        target = [raw[int(i * len(raw) / BAND_N)] for i in range(BAND_N)]
         if self.state == "idle":
-            target = [0.09] * BAR_N                      # calm and still at rest (so nothing needs redrawing)
+            target = [0.09] * BAND_N                      # calm and still at rest (so nothing needs redrawing)
         for i, goal_h in enumerate(target):                              # fast attack, slow release
             k = 30.0 if goal_h > self.bars[i] else 9.0
+            if self.state == "speaking":
+                k = 2.5                                  # a slow breath while JARVIS talks
             self.bars[i] += (goal_h - self.bars[i]) * (1 - math.exp(-k * dt))
-        smooth = [self.bars[max(0, i - 1)] * 0.25 + self.bars[i] * 0.5 + self.bars[min(BAR_N - 1, i + 1)] * 0.25
-                  for i in range(BAR_N)]                                 # soften neighbouring bars into a wave
+        smooth = [self.bars[max(0, i - 1)] * 0.25 + self.bars[i] * 0.5 + self.bars[min(BAND_N - 1, i + 1)] * 0.25
+                  for i in range(BAND_N)]                                 # soften neighbouring bars into a wave
+        self.phase += dt * ORB_SPEED.get(self.state, 0.7)
         goal_color = COLORS.get(self.state, COLORS["idle"])
         self.color = _mix(self.color, goal_color, 1 - math.exp(-8.0 * dt))     # colours cross-fade
         if all(abs(a - b) < 6 for a, b in zip(self.color, goal_color)):         # whole-number colours can stall just short
             self.color = tuple(goal_color)
         reveal = max(0.0, min(1.0, (self.width - IDLE_W) / (ACTIVE_BASE - IDLE_W + 40)))
         return {"width": self.width, "bars": smooth, "glow": frame["glow"], "scale": frame["scale"],
+                "phase": self.phase, "level": self.level if self.state == "listening" else 0.0,
                 "color": self.color, "state": self.state, "reveal": reveal, "caption": self.caption}
 
 
@@ -120,6 +126,81 @@ def _font(px: float):
         else:
             _fonts[key] = ImageFont.load_default()
     return _fonts[key]
+
+
+_dust = None
+
+
+def _orb_dust():
+    """Fixed dust grains on a sphere (most on the shell, a few inside), made once."""
+    global _dust
+    if _dust is None:
+        import numpy as np
+        rng = np.random.default_rng(7)
+        d = rng.normal(size=(ORB_DUST, 3))
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        inner = rng.random(ORB_DUST) > 0.82
+        shell = np.where(inner, 0.35 + 0.6 * rng.random(ORB_DUST), 1.0 + (rng.random(ORB_DUST) - 0.5) * 0.07)
+        _dust = d, shell, 0.6 + 0.8 * rng.random(ORB_DUST)
+    return _dust
+
+
+def orb_image(f: dict, px: int):
+    """The orb as a transparent px x px image: a swirling dust cloud that bulges with the voice."""
+    import numpy as np
+    from PIL import Image
+    d, shell, shine = _orb_dust()
+    x, y, z = d[:, 0], d[:, 1], d[:, 2]
+    t = f["phase"]
+    bands = np.asarray(f["bars"], dtype=float)
+    around = (np.arctan2(x, z) / (2 * np.pi) + 0.5) * len(bands)
+    voice = np.interp(around, np.arange(len(bands) + 1), np.append(bands, bands[0]))
+    swell = {"listening": 1.0, "speaking": 0.35}.get(f["state"], 0.0)   # no pulsing while working
+
+    flow = np.sin(3.1 * x + t * 0.9) * np.sin(2.7 * y - t * 0.7) + 0.6 * np.sin(4.3 * z + t * 1.1)
+    r = shell * (0.92 + 0.11 * flow) * (1 + swell * (0.20 * voice + 0.16 * f["level"]))
+    twist = 1.1 * np.sin(2.0 * y + t * 0.3) + (1 - np.hypot(x, y)) * 1.6      # folds the cloud into a curl
+    c, s = np.cos(twist), np.sin(twist)
+    X, Y = (x * c - y * s) * r, (x * s + y * c) * r
+    Z = z * r
+    spin = t * 0.35
+    X, Z = X * math.cos(spin) - Z * math.sin(spin), X * math.sin(spin) + Z * math.cos(spin)
+
+    # heat: bright curling ridges and a lit rim, blended deep -> accent -> near white
+    ridge = (1 - np.abs(np.sin(2.6 * x + 1.9 * y - 2.2 * z + t * 0.8))) ** 4
+    rim = np.clip(np.hypot(X, Y), 0, 1) ** 4
+    heat = np.clip(0.12 + 0.75 * ridge + 0.45 * rim + 0.3 * f["level"], 0, 1.2)
+    mid = np.asarray(f["color"], dtype=float) / 255.0
+    deep, hot = mid ** 2.2, mid + (np.array([1.0, 0.96, 0.88]) - mid) * 0.75
+    a = np.clip((heat - 0.08) / 0.52, 0, 1)[:, None]
+    b = np.clip((heat - 0.60) / 0.55, 0, 1)[:, None]
+    col = deep + (mid - deep) * a
+    col = col + (hot - col) * b
+    weight = (0.30 + 0.55 * heat) * shine * (0.75 + 0.25 * np.clip(Z, -1, 1))
+
+    # splat every grain over its four nearest pixels, adding light
+    radius = px * 0.37
+    gx = np.clip(px / 2 + X * radius - 0.5, 0, px - 1.001)
+    gy = np.clip(px / 2 + Y * radius - 0.5, 0, px - 1.001)
+    ix, iy = gx.astype(int), gy.astype(int)
+    fx, fy = gx - ix, gy - iy
+    light = np.zeros((px * px, 3))
+    for ox, oy, share in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+        where = (iy + oy) * px + ix + ox
+        for ch in range(3):
+            light[:, ch] += np.bincount(where, weights=col[:, ch] * weight * share, minlength=px * px)
+    light *= 0.62 * px * px / ORB_DUST            # same brightness at every size
+    light = light.reshape(px, px, 3)
+
+    yy, xx = (np.mgrid[0:px, 0:px] + 0.5 - px / 2) / radius
+    dist2 = xx * xx + yy * yy
+    fade = np.clip((px / 2 / radius - np.sqrt(dist2)) / 0.25, 0, 1)[..., None]   # never a hard square edge
+    light += deep * (0.55 * f["glow"] * np.exp(-dist2 * 1.6))[..., None]
+    light = np.clip(light * fade, 0, 1)
+
+    alpha = light.max(axis=2, keepdims=True)
+    rgb = light / np.maximum(alpha, 1e-6)
+    return Image.fromarray((np.concatenate([rgb, alpha], axis=2) * 255).round().astype(np.uint8), "RGBA")
 
 
 def render(f: dict, scale: float = 1.0):
@@ -159,33 +240,14 @@ def render(f: dict, scale: float = 1.0):
     d.rounded_rectangle(box(), radius=PILL_H / 2 * k, outline=(*tint, 46), width=max(1, round(k)))
     base = Image.alpha_composite(base, img)
 
-    # status light with a soft halo
-    img, d = layer()
-    ox, r = x0 + 20, 4.6 * f["scale"]
-    for halo, alpha in ((5.0, 16), (3.4, 30), (1.8, 60)):
-        rr = (r + halo * (0.6 + 0.6 * glow)) * k
-        d.ellipse([ox * k - rr, cy * k - rr, ox * k + rr, cy * k + rr], fill=(*color, alpha))
-    d.ellipse([ox * k - r * k, cy * k - r * k, ox * k + r * k, cy * k + r * k], fill=(*color, 255))
-    base = Image.alpha_composite(base, img)
-
-    # the wave: rounded bars, more of them as the capsule opens
-    img, d = layer()
-    wx = x0 + 36
-    visible = IDLE_BARS + f["reveal"] * (BAR_N - IDLE_BARS)
-    for i, h in enumerate(f["bars"]):
-        fade = max(0.0, min(1.0, visible - i))
-        if fade <= 0:
-            break
-        half = max(1.4, (1.6 + h * MAX_BAR) * 0.5) * (0.35 + 0.65 * fade)
-        cx = wx + i * PITCH
-        shade = _mix(color, (255, 255, 255), 0.25 * h)
-        d.rounded_rectangle([(cx - BAR_W / 2) * k, (cy - half) * k, (cx + BAR_W / 2) * k, (cy + half) * k],
-                            radius=BAR_W / 2 * k, fill=(*shade, round(235 * fade)))
-    base = Image.alpha_composite(base, img)
+    # the orb, where the pill is centred while it is closed
+    side = round(ORB_D * k)
+    orb = orb_image(f, round(ORB_D * scale)).resize((side, side), Image.BILINEAR)
+    base.alpha_composite(orb, (round((x0 + IDLE_W / 2) * k - side / 2), round(cy * k - side / 2)))
 
     # caption
     text = f.get("caption") or ""
-    tx = wx + visible * PITCH + 8
+    tx = x0 + IDLE_W
     room = x1 - 16 - tx
     if text and f["reveal"] > 0.55 and room > 24:
         font = _font(11.5 * k)

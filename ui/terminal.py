@@ -16,6 +16,7 @@ from core import config as config_mod
 from ai import switcher
 from ai.llm import PROVIDERS, provider_model, set_provider_model, switch_client
 from core import secrets
+from core import lifecycle
 from ui import dock, hud
 from ui.capsule import Capsule, caption_for
 from ui.pill import PillPolicy
@@ -44,6 +45,8 @@ def grid_to_text(grid) -> Text:
             out.append("\n")
     return out
 
+
+from ai import naming
 
 class JarvisTerminal(App):
     TITLE = "JARVIS"
@@ -110,7 +113,7 @@ class JarvisTerminal(App):
                                "(or /provider to switch).", hud.RED)
         if self.wake is not None and not self.wake.running:
             self.st.say("SYS", "Wake word is off (openwakeword missing). Run setup.bat once.", hud.ORANGE)
-        self.st.say("SYS", 'Ready. Say "Hey Jarvis", tap Right Ctrl, or type.', hud.TXT2)
+        self.st.say("SYS", f'Ready. Say "{naming.wake_phrase(self.ctl.voice.cfg)}", tap Right Ctrl, or type.', hud.TXT2)
         self.sync_config()
         dock.set_title("JARVIS")
         self.set_timer(0.6, self.attach_window)
@@ -295,6 +298,9 @@ class JarvisTerminal(App):
 
     # ----- the animation loop -----
     def frame(self):
+        if lifecycle.exit_due():
+            self.exit()
+            return
         target.remember()
         self.ctl.check_silence_timeout(silence_sec=float(self.st.end_silence or 1.8))
         for kind, payload in self.ctl.drain():
@@ -361,7 +367,8 @@ class JarvisTerminal(App):
         active, active_slot = switcher.current()
         status = self.ctl.agent.client.get_key_status().get("status", "ready")
         rows = []
-        for name in PROVIDERS:
+        from core import providers as _p
+        for name in _p.known(cfg):
             have = secrets.slots_with_keys(name)
             rows.append(f"{name.title()}   model {provider_model(cfg, name)}")
             if not have:
@@ -425,6 +432,8 @@ class JarvisTerminal(App):
                     secrets.set_key(secrets.key_name(provider, slot), text)
                     self.ctl.agent.client._key = None
                     self.line(f"{switcher.label(provider, slot)} key stored in Windows Credential Manager.", hud.GREEN)
+                    from ai.llm import switch_client
+                    switch_client(self.ctl.agent.client, self.ctl.voice.cfg)   # join the rotation at once
                     if (provider, slot) != switcher.current():
                         self.line(f"Switch to it with /provider {provider} {slot}, or say \"switch to {provider} {slot}\".", hud.TXT2)
                 except (ValueError, RuntimeError) as exc:

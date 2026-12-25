@@ -17,14 +17,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from ai import switcher
+from ai import naming, switcher
 from ai.llm import PROVIDERS, provider_model, set_provider_model, switch_client
 from automation import system_controls, target
 from core import config as config_mod
 from core import paths, secrets, shortcut
-from ui import dock, hud
+from ui import account, dock, hud
 from ui.capsule import Capsule, caption_for
 from ui.pill import PillPolicy
+from core import lifecycle
 import gesture
 from gesture import camera as gcam
 from gesture import engine as gengine
@@ -43,6 +44,26 @@ def _mask(key):
     return "" if not key else ("•" * 4 + key[-4:] if len(key) > 8 else "set")
 
 
+def set_window_icon(hwnd) -> None:
+    """Give the window the JARVIS icon before it appears, so the taskbar doesn't wait for the page."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.LoadImageW.restype = wintypes.HANDLE
+        user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        path = str(WEB_DIR.parent.parent / "assets" / "jarvis_inverted.ico")
+        for which, size in ((0, 32), (1, 256)):                     # small and big icon
+            icon = user32.LoadImageW(None, path, 1, size, size, 0x10)
+            if icon:
+                user32.SendMessageW(hwnd, 0x80, which, icon)
+    except Exception:
+        pass                                                        # an icon must never stop the app
+
+
+MOBILE_NOTE = "Want it on your phone? Use our mobile app ⋯"
+
 class WebApp:
     def __init__(self, controller, wake_listener=None):
         self.ctl, self.wake = controller, wake_listener
@@ -59,6 +80,7 @@ class WebApp:
         self.open_panel = None                 # one-shot: tells the page to open a panel ("ai")
         self.stop_event = threading.Event()
         self.token = pysecrets.token_urlsafe(18)
+        self.phone = None                     # the phone page server, when it is on
         self.server: ThreadingHTTPServer | None = None
         self.port = 0
         self.proc = None
@@ -72,6 +94,8 @@ class WebApp:
         self.gate = None
         self.enroll = None
         self.dl = {"active": False, "progress": 0.0, "error": ""}
+        if getattr(controller, "agent", None) is not None:
+            controller.agent.before_action = self.step_aside
 
     # ------------------------------------------------------------------ helpers
     def _cfg(self):
@@ -107,6 +131,8 @@ class WebApp:
 
     def handle_event(self, kind, payload):
         self.st.apply_event(kind, payload)
+        if self.phone is not None:
+            self.phone.note(kind, payload)
         if kind in ("step", "note", "ok") and payload:
             self.step_text = str(payload)
         if kind == "ok":
@@ -130,7 +156,7 @@ class WebApp:
 
     def maybe_followup(self):
         if self.followup and (self.by_voice or self.ctl.session_active) and not getattr(self.ctl.agent, "dictating", False):
-            threading.Timer(0.7, self.ctl.followup_listen).start()
+            threading.Timer(0.25, self.ctl.followup_listen).start()
 
     def resume_dictation(self):
         if not getattr(self.ctl.agent, "dictating", False):
@@ -156,12 +182,18 @@ class WebApp:
             pass
 
     def watch_levels(self):
+        logging.getLogger("screen_brightness_control").setLevel(logging.ERROR)   # warns on every read on some screens
+        rounds = 0
         while not self.stop_event.is_set():
-            for name, read in (("volume", system_controls.get_volume), ("brightness", system_controls.get_brightness)):
+            readings = [("volume", system_controls.get_volume)]
+            if rounds % 10 == 0:                        # reading brightness is slow: every 30 seconds is enough
+                readings.append(("brightness", system_controls.get_brightness))
+            for name, read in readings:
                 try:
                     setattr(self.st, name, read())
                 except Exception:
                     setattr(self.st, name, None)
+            rounds += 1
             self.stop_event.wait(3)
 
     # ------------------------------------------------------------------ capsule + interrupt (same as the terminal)
@@ -206,6 +238,15 @@ class WebApp:
             if hwnd and not dock.is_minimized(hwnd):
                 dock.minimize(hwnd)                # typing never gets here, so typing never minimises
 
+    def step_aside(self):
+        """Minimise JARVIS before it opens or types into another app, so the app is not hidden behind it."""
+        if not self._cfg().get("capsule", {}).get("collapse_terminal", True):
+            return
+        hwnd = self._window()
+        if hwnd and not dock.is_minimized(hwnd):
+            dock.minimize(hwnd)
+            time.sleep(0.25)
+
     def _window(self):
         if not self.hwnd or not dock.available():
             self.hwnd = dock.find_app_window("JARVIS") if dock.available() else None
@@ -231,7 +272,8 @@ class WebApp:
             except Exception:
                 provider, slot, status = cfg["ai"].get("provider", "groq"), 1, "ready"
             providers = []
-            for name in PROVIDERS:
+            from core import providers as _p
+            for name in _p.known(cfg):
                 providers.append({
                     "name": name, "model": provider_model(cfg, name), "active": name == provider,
                     "slots": [{"slot": n, "masked": _mask(secrets.get_key(secrets.key_name(name, n))),
@@ -256,7 +298,7 @@ class WebApp:
             return {
                 "state": st.state, "level": round(st.level_s, 3), "spectrum": [round(v, 3) for v in (st.spectrum or [])[:48]],
                 "caption": caption_for(st.state, self.step_text, (st.partial or "")[-90:]),
-                "now": time.strftime("%H:%M"), "date": time.strftime("%a %d %b").upper(),
+                "assistant": naming.name(cfg), "now": time.strftime("%H:%M"), "date": time.strftime("%a %d %b").upper(),
                 "ai": {"label": st.ai_label, "model": st.ai_model, "status": status, "provider": provider, "slot": slot},
                 "stt": st.stt_engine, "wake": bool(st.wake_on), "conversation": bool(st.conversation), "session": bool(st.session),
                 "recording": bool(self.ctl.recording), "busy": bool(self.ctl.busy),
@@ -269,6 +311,7 @@ class WebApp:
                 "cpu_hist": [round(v, 1) for v in list(st.cpu_hist)[-80:]],
                 "mic_hist": [round(v, 3) for v in list(st.mic_hist)[-120:]],
                 "stt_latency": st.stt_latency, "reply_latency": st.reply_latency,
+                "shown": getattr(self, "shown", False),
                 "tasks_ok": self.tasks_ok, "tasks_fail": self.tasks_fail,
                 "confirm": getattr(self.pending, "question", None),
                 "providers": providers, "capsule": bool(self.capsule is not None and cfg.get("capsule", {}).get("enabled", True)),
@@ -413,7 +456,7 @@ class WebApp:
     def test_voice(self):
         spk = getattr(self.ctl, "speaker", None)
         if spk is not None:
-            threading.Thread(target=lambda: spk.say("Hi, I'm Jarvis. How can I help?", wait=True), daemon=True).start()
+            threading.Thread(target=lambda: spk.say(f"Hi, I'm {naming.name(self._cfg()).title()}. How can I help?", wait=True), daemon=True).start()
 
     def snapshot_bytes(self) -> bytes:
         """The state as JSON, rebuilt at most 20 times a second however often the page asks."""
@@ -460,13 +503,39 @@ class WebApp:
         self.sync_config()
         self.line(message, "SYS", hud.GREEN)
 
+    def start_phone(self):
+        """Serve the phone page on the local network (no internet needed)."""
+        from remote.phone import PhoneLink, local_ip
+        try:
+            if self.phone is None:
+                link = PhoneLink(self)
+                link.start()
+                self.phone = link
+            self.line(MOBILE_NOTE, "SYS", hud.TXT2)
+        except OSError as exc:
+            self.line(f"Phone page could not start: {exc}", "ERR", hud.RED)
+
+    def set_phone(self, on: bool):
+        cfg = self._cfg()
+        cfg.setdefault("general", {})["phone_remote"] = on
+        config_mod.save(cfg)
+        if on:
+            self.start_phone()
+            return
+        if self.phone is not None:
+            self.phone.stop()
+            self.phone = None
+        self.line("Phone control is off.", "SYS", hud.GREEN)
+
     def run_command(self, text: str):
         low = text.lower()
         cfg = self._cfg()
+        if low in ("/phone", "/phone on", "/phone off"):
+            self.set_phone(low != "/phone off")
+            return
         if low == "/help":
-            self.line("/keys  /key groq 2  /delkey groq 2  /provider groq 2  /model NAME\n/capsule on|off  /interrupt on|off  /signin\n"
-                      "/stt offline|cloud|auto  /idle SECONDS  /pause SECONDS  /conversation  /followup  /clear\n"
-                      "Tip: the AI CORE panel (the AI tile, bottom right) does keys and providers with buttons.")
+            self.open_panel = "help"
+            self.line("Command guide opened.")
         elif low == "/clear":
             with self.lock:
                 self.st.lines.clear()
@@ -531,6 +600,8 @@ class WebApp:
             else:
                 self.open_panel = "camera"
                 self.line("Opened the HANDS panel. (/camera on | off | list)")
+        elif low == "/name" or low.startswith("/name "):
+            self.set_name(text[5:])
         elif low == "/shortcut":
             ok, message = shortcut.ensure()
             self.line(message, "SYS", hud.GREEN if ok else hud.RED)
@@ -549,6 +620,13 @@ class WebApp:
                 self.line("Usage: /delkey groq 2")
             else:
                 self.delete_key(*target_)
+        elif low.startswith("/addprovider"):
+            parts = text.split()
+            if len(parts) != 4:
+                self.line("Usage: /addprovider NAME ADDRESS MODEL", "SYS", hud.ORANGE)
+                self.line("e.g. /addprovider openrouter https://openrouter.ai/api/v1/chat/completions openrouter/free")
+            else:
+                self.add_provider(parts[1], parts[2], parts[3])
         elif low == "/provider" or low.startswith("/provider "):
             arg = low[9:].strip()
             if not arg:
@@ -587,16 +665,56 @@ class WebApp:
         else:
             self.line("Unknown command. Type /help.", "SYS", hud.ORANGE)
 
+    def set_name(self, text):
+        cfg = self._cfg()
+        if not text.strip():
+            self.line(f"My name is {naming.name(cfg)}. To change it: /name Friday")
+            return False
+        new = naming.clean_name(text)
+        if not new:
+            self.line("Pick a short name using letters only.", "SYS", hud.ORANGE)
+            return False
+        cfg.setdefault("general", {})["assistant_name"] = new
+        config_mod.save(cfg)
+        self.line(f'I\'m {new} now. To wake me, say "{naming.wake_phrase(cfg)}".', "SYS", hud.GREEN)
+        return True
+
     # ------------------------------------------------------------------ keys and providers (used by buttons and commands)
+    def add_provider(self, name, url, model):
+        from core import providers, config as config_mod
+        cfg = self._cfg()
+        try:
+            added = providers.add(cfg, name, url, model)
+        except ValueError as exc:
+            self.line(str(exc), "SYS", hud.RED)
+            return False
+        config_mod.save(cfg)
+        self.line(f"Added {added}. Now paste its key in the AI CORE panel, or type /key {added}.", "SYS", hud.GREEN)
+        return True
+
     def switch_provider(self, provider, slot=None):
         ok, message = switcher.switch(provider, slot)
         self.line(message, "SYS", hud.GREEN if ok else hud.RED)
         self.sync_config()
         return ok, message
 
-    def store_key(self, provider, slot, key):
-        if provider not in PROVIDERS:
-            return False, "Unknown provider."
+    def store_key(self, provider, slot, key, url="", model=""):
+        from core import providers, config as config_mod
+        name = providers.normalize(provider)
+        if name is None:
+            return False, "Provider names use letters and numbers only, e.g. openrouter."
+        cfg = self._cfg()
+        if name not in providers.known(cfg):              # a new service: it needs an address and a model first
+            preset = providers.PRESETS.get(name, ("", ""))
+            url, model = url or preset[0], model or preset[1]
+            if not (url and model):
+                return False, f"'{name}' is new. Also fill in its Address and Model, then store the key again."
+            try:
+                providers.add(cfg, name, url, model)
+            except ValueError as exc:
+                return False, str(exc)
+            config_mod.save(cfg)
+        provider = name
         if slot == "new" or not slot:
             slot = secrets.next_free_slot(provider) if slot == "new" else secrets.active_slot(provider)
         if slot is None:
@@ -605,7 +723,7 @@ class WebApp:
             secrets.set_key(secrets.key_name(provider, int(slot)), key)
         except (ValueError, RuntimeError) as exc:
             return False, str(exc)
-        self.ctl.agent.client._key = None
+        switch_client(self.ctl.agent.client, cfg)       # the new key joins the rotation at once
         self.line(f"{switcher.label(provider, int(slot))} key stored.", "SYS", hud.GREEN)
         return True, f"Stored in slot {slot}."
 
@@ -664,11 +782,11 @@ class WebApp:
                 host = (self.headers.get("Host") or "").split(":")[0]
                 return host in ("127.0.0.1", "localhost")
 
-            def _send(self, code, body=b"", ctype="application/json"):
+            def _send(self, code, body=b"", ctype="application/json", cache="no-store"):
                 self.send_response(code)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
+                self.send_header("Cache-Control", cache)
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 if self.command != "HEAD":
@@ -724,11 +842,12 @@ class WebApp:
                     name = "index.html"
                 else:
                     name = url.path.lstrip("/")
-                    if not self._ok_host() or name not in ("app.js", "style.css", "icon.png"):
+                    if not self._ok_host() or name not in ("devices.js", "app.js", "style.css", "icon.png", *(f"faces/{i}.webp" for i in range(10))):
                         return self._send(404, b"Not found", "text/plain")
                 file = WEB_DIR / name
-                ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
-                self._send(200, file.read_bytes(), ctype + "; charset=utf-8" if ctype.startswith("text") or "javascript" in ctype else ctype)
+                ctype = "image/webp" if name.endswith(".webp") else mimetypes.guess_type(name)[0] or "application/octet-stream"
+                self._send(200, file.read_bytes(), ctype + "; charset=utf-8" if ctype.startswith("text") or "javascript" in ctype else ctype,
+                           "max-age=3600" if name.startswith("faces/") else "no-store")
 
             def do_POST(self):
                 if not self._authorised():
@@ -741,6 +860,13 @@ class WebApp:
                 result = app.api(urlparse(self.path).path, data)
                 self._send(200 if result is not None else 404, json.dumps(result or {"error": "unknown"}).encode())
 
+        from ui import early
+        if early.proc is not None and port == 0:          # the window is already open on this server
+            self.token, self.server = early.token, early.server
+            self.server.RequestHandlerClass = Handler
+            self.port = self.server.server_address[1]
+            early.ready.set()
+            return self.port
         self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
@@ -749,6 +875,35 @@ class WebApp:
 
     def api(self, path: str, data: dict):
         """Buttons on the page. Returns a dict, or None for an unknown path."""
+        if path == "/api/account":
+            return account.handle(data)
+        if path in ("/api/devices", "/api/phone_send"):
+            from remote import agent, instant
+            if path == "/api/phone_send":
+                return instant.queue(data)
+            instant.prefs(data)
+            instant.manage(data)
+            if data.get("qr"):
+                instant.unblock()
+            if "answer" in data:
+                instant.decide(str(data["answer"]), "laptop", data.get("yes") is True)
+            url, app_qr = instant.app_link(data.get("appUrl")), ""
+            if data.get("qr") and url:
+                try:
+                    import io, qrcode, qrcode.image.svg
+                    out = io.BytesIO()
+                    qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=2).save(out)
+                    app_qr = out.getvalue().decode()
+                except ImportError:
+                    pass
+            code = self.phone.code if self.phone else ""
+            try:
+                qr = agent.qr_svg() if data.get("qr") else ""
+            except ImportError:
+                qr = ""
+            from remote.phone import local_ip
+            return {"phones": instant.listing(), "passkey": agent.invite()["token"] if data.get("qr") else "",
+                    "address": local_ip(), "paired": max([p.get("paired", 0) for p in instant.phones.values()], default=0), "qr": qr, "appUrl": url, "appQr": app_qr}
         if path == "/api/input":
             threading.Thread(target=self.submit, args=(str(data.get("text", "")),), daemon=True).start()
             return {"ok": True}
@@ -766,7 +921,8 @@ class WebApp:
             ok, message = self.switch_provider(str(data.get("provider", "")), data.get("slot") or None)
             return {"ok": ok, "message": message}
         if path == "/api/key":
-            ok, message = self.store_key(str(data.get("provider", "")), data.get("slot"), str(data.get("key", "")))
+            ok, message = self.store_key(str(data.get("provider", "")), data.get("slot"), str(data.get("key", "")),
+                                          str(data.get("url", "")), str(data.get("model", "")))
             return {"ok": ok, "message": message}
         if path == "/api/delkey":
             self.delete_key(str(data.get("provider", "")), data.get("slot"))
@@ -827,6 +983,8 @@ class WebApp:
             config_mod.save(self._cfg())
             self.line("Your voiceprint was deleted and the lock is off.", "SYS", hud.GREEN)
             return {"ok": True}
+        if path == "/api/name":
+            return {"ok": self.set_name(str(data.get("name", ""))[:40])}
         if path == "/api/tts":
             return {"ok": self.set_tts_voice(str(data.get("voice", "")))}
         if path == "/api/tts_test":
@@ -838,6 +996,10 @@ class WebApp:
         return None
 
     def open_window(self) -> None:
+        from ui import early
+        if early.proc is not None:
+            self.proc = early.proc
+            return
         url = f"http://127.0.0.1:{self.port}/?k={self.token}"
         exe = None
         try:
@@ -849,32 +1011,82 @@ class WebApp:
             profile = paths.app_dir() / "app_window"
             profile.mkdir(parents=True, exist_ok=True)
             self.proc = subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
-                                          "--no-default-browser-check", "--window-size=1200,700", "--start-maximized",
-                                          "--disable-features=Translate,AutofillServerCommunication"])
+                                          "--no-default-browser-check", "--start-maximized",                 # on screen at once, so the intro paints
+                                          "--disable-features=Translate,AutofillServerCommunication,CalculateNativeWinOcclusion",
+                                          "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"])
             return
         import webbrowser
         webbrowser.open(url)
 
     def fit_window(self) -> None:
-        """Make the app window fill the screen (never larger than it, so nothing is cut off)."""
-        for _ in range(40):
-            hwnd = dock.find_app_window("JARVIS")
-            if hwnd:
-                self.hwnd = hwnd
-                dock.maximize(hwnd)
-                return
-            time.sleep(0.25)
+        """Keep the new window out of sight until the page has its name, then show it maximized."""
+        if os.name != "nt":
+            self.shown = True
+            return
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        pid = self.proc.pid if self.proc is not None else None
+
+        def title(hwnd) -> str:
+            text = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, text, 256)
+            return text.value
+
+        def first_window():
+            found = []
+
+            def visit(hwnd, _):
+                owner, cls = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+                user32.GetClassNameW(hwnd, cls, 64)
+                if owner.value == pid and cls.value == "Chrome_WidgetWin_1" and user32.IsWindowVisible(hwnd) and title(hwnd):
+                    found.append(hwnd)
+                return True
+
+            user32.EnumWindows(callback(visit), 0)
+            return found[0] if found else dock.find_app_window("JARVIS")
+
+        hwnd, end = None, time.monotonic() + 15
+        while hwnd is None and time.monotonic() < end:
+            hwnd = first_window()
+            time.sleep(0.01)
+        if hwnd is None:
+            self.shown = True
+            return
+        try:
+            self.shown = True                                             # visible now: play the intro at once
+            if title(hwnd) != "JARVIS":
+                end = time.monotonic() + 8
+                while title(hwnd) != "JARVIS" and time.monotonic() < end:
+                    time.sleep(0.02)
+            set_window_icon(hwnd)
+        finally:                                                          # whatever happens, never leave it hidden
+            class Placement(ctypes.Structure):
+                _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                            ("minimum", wintypes.POINT), ("maximum", wintypes.POINT), ("normal", wintypes.RECT)]
+            place = Placement()
+            place.length, place.showCmd = ctypes.sizeof(place), 3         # maximized
+            place.normal = wintypes.RECT(80, 60, 1280, 760)               # where "restore down" puts it
+            user32.SetWindowPlacement(hwnd, ctypes.byref(place))
+            user32.SetForegroundWindow(hwnd)
+            user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100)   # paint now, not on first click
+            self.hwnd = hwnd
+            self.shown = True                                             # the page may start its intro
 
     def run(self) -> None:
         self.start_server()
         self.sync_config()
-        self.st.say("SYS", 'Ready. Say "Hey Jarvis", tap Right Ctrl, or type.', hud.TXT2)
+        self.open_window()                        # show the window first; the rest loads behind it
+        threading.Thread(target=self.fit_window, daemon=True).start()
+        self.st.say("SYS", f'Ready. Say "{naming.wake_phrase(self._cfg())}", tap Right Ctrl, or type.', hud.TXT2)
         active = self._cfg()["ai"].get("provider", "groq")
         secrets.use_slots(self._cfg()["ai"].get("key_slots"))
         if not secrets.get_active_key(active):
             self.st.say("ERR", f"No {active.title()} key stored. Open the AI CORE panel to add one.", hud.RED)
             self.open_panel = "ai"
-        if self.wake is not None and not self.wake.running:
+        if self.wake is not None and not self.wake.running and not getattr(self.wake, "loading", False):
             self.st.say("SYS", "Wake word is off (openwakeword missing). Run setup.bat once.", hud.ORANGE)
         general = self._cfg().setdefault("general", {})
         if not general.get("speed_profile_applied"):               # existing installs: shorter pause before it answers
@@ -883,25 +1095,38 @@ class WebApp:
                 voice_cfg["end_of_speech_silence_seconds"] = 0.8
             general["speed_profile_applied"] = True
             config_mod.save(self._cfg())
-        if not general.get("shortcut_created") and os.name == "nt":      # first launch: a proper icon on the Desktop
+        if general.get("shortcut_icon") != 2 and os.name == "nt":      # first launch: a proper icon on the Desktop
             ok, message = shortcut.ensure()
             if ok:
                 general["shortcut_created"] = True
+                general["shortcut_icon"] = 2
                 config_mod.save(self._cfg())
-            self.st.say("SYS", message, hud.GREEN if ok else hud.ORANGE)
+            if not ok:
+                self.st.say("SYS", message, hud.ORANGE)
+        if not general.get("hands_free_profile_applied"):      # once: type without asking, browse in JARVIS Chrome
+            self._cfg()["ai"]["confirm_typing"] = False
+            self._cfg().setdefault("automation", {})["open_sites_in_my_chrome"] = False
+            general["hands_free_profile_applied"] = True
+            config_mod.save(self._cfg())
         threading.Thread(target=self._gate().preload, daemon=True).start()
         if self._cfg().get("gestures", {}).get("enabled") and gcam.libraries_ok() and gengine.model_ready():
             self.start_camera()                                       # it was on last time you used JARVIS
+        if general.get("phone_remote", True):
+            self.start_phone()
+        self.st.say("SYS", "New here? Type /help to see what I can do, or click the Help button at the top.", hud.GREEN)
         self.start_hotkeys()
         self.start_capsule()
         threading.Thread(target=self.watch_levels, daemon=True).start()
         threading.Thread(target=lambda: stt.preload(self._cfg()), daemon=True).start()
-        self.open_window()
-        threading.Thread(target=self.fit_window, daemon=True).start()
         started = time.monotonic()
+        lifecycle.reset()
         try:
             while not self.stop_event.is_set():
                 self.frame()
+                if lifecycle.exit_due():                      # "close yourself"
+                    if self.proc is not None and self.proc.poll() is None:
+                        self.proc.terminate()
+                    break
                 resting = self.st.state == "idle" and not self.ctl.busy and not self.ctl.recording
                 if self.proc is not None and self.proc.poll() is not None and time.monotonic() - started > 5:
                     break                                   # the window was closed
@@ -917,5 +1142,7 @@ class WebApp:
                 keyboard.unhook_all()
             except Exception:
                 pass
+            if self.phone is not None:
+                self.phone.stop()
             if self.server is not None:
                 self.server.shutdown()

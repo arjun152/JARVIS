@@ -13,6 +13,7 @@ from automation import target
 from core import secrets
 
 from ui import orbmath, theme, widgets
+from core import lifecycle
 from ui.theme import lerp_color
 
 MODELS = {
@@ -1078,6 +1079,9 @@ class App:
             pass
 
     def tick(self) -> None:
+        if lifecycle.exit_due():
+            self.close()
+            return
         frame_start = time.monotonic()
         try:
             self._frame(frame_start)

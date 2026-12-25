@@ -16,11 +16,17 @@ if os.name == "nt":                       # other programs get the processor fir
     except Exception:
         pass
 
+if "--app" in sys.argv:                    # show the window and intro first, load everything else behind it
+    from ui import early
+    early.open_now()
+
 from core import config as config_mod
 from core import diagnostics, logging_setup, secrets
 from core.memory import MemoryStore
 
 __version__ = "0.8.0-skills"
+from ai import naming
+
 log = logging.getLogger("jarvis")
 
 
@@ -29,9 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="store_true", help="show version")
     parser.add_argument("--check", action="store_true", help="run environment diagnostics")
     parser.add_argument("--check-llm", action="store_true", help="test the stored API key online")
-    parser.add_argument("--set-key", metavar="PROVIDER", choices=["groq", "gemini"],
+    parser.add_argument("--set-key", metavar="PROVIDER", 
                         help="store an API key securely (groq or gemini)")
-    parser.add_argument("--delete-key", metavar="PROVIDER", choices=["groq", "gemini"],
+    parser.add_argument("--add-provider", nargs=3, metavar=("NAME", "ADDRESS", "MODEL"),
+                        help="add an AI service by name, e.g. --add-provider openrouter https://... model-name")
+    parser.add_argument("--delete-key", metavar="PROVIDER", 
                         help="remove a stored API key")
     parser.add_argument("--mic-test", action="store_true", help="list microphones and record 3 seconds")
     parser.add_argument("--say", metavar="TEXT", help="speak a sentence with the Windows voice")
@@ -57,6 +65,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--delay", type=float, default=0, metavar="SECONDS",
                         help="with --do: wait this long first (time to click the target window)")
     return parser
+
+
+def _wake_paused(controller) -> bool:
+    """"Hey Jarvis" also works while JARVIS is busy or talking, except when it is saying its own name."""
+    return bool(controller.recording or (controller.speaker.is_speaking()
+                                         and naming.name(controller.voice.cfg).lower() in controller.last_reply.lower()))
 
 
 def _announce_timers(speaker=None, controller=None) -> None:
@@ -277,10 +291,11 @@ def _ui(cfg: dict, wake: bool = False, terminal: bool = False, app: bool = False
             ))
 
         wake_listener = WakeWordListener(
+
+            name_getter=lambda: naming.name(controller.voice.cfg),
             on_wake=_on_wake,
             device=parse_device(cfg["voice"].get("input_device", "")),
-            paused_check=lambda: (controller.busy or controller.recording
-                                  or controller.speaker.is_speaking()),
+            paused_check=lambda: _wake_paused(controller),
         )
         wake_listener.start()
 
@@ -296,6 +311,7 @@ def _ui(cfg: dict, wake: bool = False, terminal: bool = False, app: bool = False
 def _app(cfg: dict, controller) -> int:
     """The HUD app window. Runs fine without a console (pythonw), so output goes to a log file."""
     import sys
+    import threading
     from automation import actions
     from core import paths
     from ui.webapp import WebApp
@@ -324,9 +340,19 @@ def _app(cfg: dict, controller) -> int:
         controller.wake_trigger()
 
     listener = WakeWordListener(
+
+        name_getter=lambda: naming.name(controller.voice.cfg),
         on_wake=on_wake, device=parse_device(cfg["voice"].get("input_device", "")),
-        paused_check=lambda: controller.busy or controller.recording or controller.speaker.is_speaking())
-    listener.start()
+        paused_check=lambda: _wake_paused(controller))
+
+    def load_wake_word():                 # takes a few seconds, so it must not delay the window
+        try:
+            listener.start()
+        finally:
+            listener.loading = False
+
+    listener.loading = True
+    threading.Thread(target=load_wake_word, daemon=True).start()
     try:
         WebApp(controller, listener).run()
     finally:
@@ -357,8 +383,10 @@ def _terminal(cfg: dict, controller, wake: bool) -> int:
             controller.wake_trigger()
 
         listener = WakeWordListener(
+
+            name_getter=lambda: naming.name(controller.voice.cfg),
             on_wake=on_wake, device=parse_device(cfg["voice"].get("input_device", "")),
-            paused_check=lambda: controller.busy or controller.recording or controller.speaker.is_speaking())
+            paused_check=lambda: _wake_paused(controller))
         listener.start()
     app = JarvisTerminal(controller, listener)
     try:
@@ -416,6 +444,19 @@ def main(argv=None) -> int:
     history.configure(paths.data_dir() / "action_history.jsonl" if cfg["privacy"]["save_conversation_history"] else None,
                       cfg["privacy"]["history_retention_days"])
     log.info("JARVIS %s starting", __version__)
+
+    if args.add_provider:
+        from core import providers as _new_providers
+        from core import config as _new_cfg
+        name, url, model = args.add_provider
+        try:
+            added = _new_providers.add(cfg, name, url, model)
+        except ValueError as exc:
+            print(f"Could not add provider: {exc}")
+            return 1
+        _new_cfg.save(cfg)
+        print(f"Added '{added}'. Now store its key: run.bat --set-key {added}")
+        return 0
 
     if args.set_key:
         key = input(f"Paste your {args.set_key} API key and press Enter: ")

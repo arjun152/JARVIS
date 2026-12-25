@@ -3,14 +3,12 @@
 import re
 
 from core import config as config_mod
+from core import providers
 from core import secrets
 
-PROVIDERS = ("groq", "gemini")
+PROVIDERS = providers.BUILTIN
 _state: dict = {"client": None, "cfg": None}
 
-# Speech-to-text often hears the name differently; map the common mis-hearings.
-_ALIASES = {"groq": "groq", "grok": "groq", "grock": "groq", "groc": "groq", "gemini": "gemini",
-            "jemini": "gemini", "geminy": "gemini", "gemini's": "gemini"}
 _NUMBERS = {"one": 1, "won": 1, "first": 1, "two": 2, "to": 2, "too": 2, "second": 2, "three": 3, "third": 3,
             "four": 4, "for": 4, "fourth": 4, "five": 5, "fifth": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
 
@@ -20,7 +18,13 @@ def bind(client, cfg) -> None:
 
 
 def provider_from_word(word: str) -> str | None:
-    return _ALIASES.get((word or "").strip().lower())
+    """Any name you added, or a built-in one, however it was heard ('grok' -> groq)."""
+    name = providers.normalize(word or "")
+    if name is None:
+        return None
+    cfg = _state["cfg"]
+    names = providers.known(cfg) if cfg is not None else list(PROVIDERS)
+    return name if name in names else None
 
 
 def slot_from_word(word: str | None) -> int | None:
@@ -57,8 +61,8 @@ def switch(provider: str, slot: int | None = None) -> tuple[bool, str]:
     cfg, client = _state["cfg"], _state["client"]
     if cfg is None or client is None:
         return False, "The AI is not ready yet."
-    if provider not in PROVIDERS:
-        return False, f"I only know {' and '.join(p.title() for p in PROVIDERS)}."
+    if provider not in providers.known(cfg):
+        return False, f"I don't know '{provider}' yet. Add it with /addprovider {provider} ADDRESS MODEL."
     slots = cfg["ai"]["key_slots"]
     chosen = slot if slot is not None else secrets.active_slot(provider)
     if not secrets.get_key(secrets.key_name(provider, chosen)):
@@ -69,7 +73,7 @@ def switch(provider: str, slot: int | None = None) -> tuple[bool, str]:
             return False, (f"There is no {provider.title()} key in slot {chosen}. "
                            f"Slots with keys: {', '.join(map(str, have))}.")
         else:
-            return False, f"No {provider.title()} key is stored yet. Type /key {provider} to add one."
+            return False, f"No {provider.title()} key is stored yet. Type /key {provider} to add one, or run run.bat --set-key {provider}."
     old_provider, old_slot = cfg["ai"].get("provider", "groq"), slots.get(provider, 1)
     cfg["ai"]["provider"], slots[provider] = provider, chosen
     problems = config_mod.validate(cfg)

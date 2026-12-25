@@ -6,6 +6,6 @@ if not exist .venv\Scripts\pythonw.exe (
     pause
     exit /b 1
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; foreach($f in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){ $s=$w.CreateShortcut($f+'\JARVIS.lnk'); $s.TargetPath='%~dp0.venv\Scripts\pythonw.exe'; $s.Arguments='main.py --app'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0assets\jarvis.ico'; $s.Description='JARVIS voice assistant'; $s.Save() }"
-echo Done: JARVIS is now on your Desktop and in the Start menu.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; foreach($f in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){ $s=$w.CreateShortcut($f+'\JARVIS.lnk'); $s.TargetPath='%~dp0.venv\Scripts\pythonw.exe'; $s.Arguments='main.py --app'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0assets\jarvis_inverted.ico'; $s.Description='JARVIS voice assistant'; $s.Save() }"
+echo Done: shortcut created.
 pause

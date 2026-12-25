@@ -18,6 +18,13 @@ from skills.base import Param, Tool, ToolResult, register_phrase, register_skill
 log = logging.getLogger(__name__)
 EXAMPLE = {"work mode": ["setbrightness 70", "setvolume 20", "launch notepad"],
            "movie mode": ["setbrightness 40", "setvolume 60"]}
+BUILTIN_MODES = {
+    "gaming mode": ["setbrightness 100", "setvolume 80"],
+    "movie mode": ["setbrightness 40", "setvolume 70"],
+    "study mode": ["setbrightness 70", "setvolume 15", "launch notepad"],
+    "night mode": ["setbrightness 20", "setvolume 15"],
+    "music mode": ["setvolume 50", "openchrome music.youtube.com"],
+}
 _NOT_ALLOWED = {"routine", "routines", "undo"}
 
 
@@ -39,8 +46,9 @@ def load_routines() -> dict[str, list[str]]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {str(k).strip().lower(): [str(s) for s in v] for k, v in data.items()
+    mine = {str(k).strip().lower(): [str(s) for s in v] for k, v in data.items()
             if isinstance(v, list) and all(isinstance(s, str) for s in v)}
+    return {**BUILTIN_MODES, **mine}               # your own routines.json wins
 
 
 def _words(step: str) -> list[str]:

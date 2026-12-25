@@ -45,6 +45,33 @@ def _real_launcher(profile_path: Path):
     return manager, context
 
 
+_YOUTUBE_PAGE_JS = """() => {
+  const seen = new Set(), out = [];
+  for (const a of document.querySelectorAll('a[href^="/watch"]')) {
+    const title = (a.getAttribute('title') || a.textContent || '').trim();
+    if (title.length < 8 || /^[\\d:\\s]+$/.test(title) || seen.has(a.href) || !a.offsetParent) continue;
+    const box = a.getBoundingClientRect();
+    seen.add(a.href); out.push({title, href: a.href, top: box.top, left: box.left});
+  }
+  return out;
+}"""
+
+
+def reading_order(items: list, row_gap: float = 80) -> list:
+    """Number videos the way people count them: left to right, then the next row down.
+    Videos already scrolled off the top are skipped."""
+    if not items or any("top" not in i for i in items):
+        return items
+    visible = [i for i in items if i["top"] >= 0] or items
+    rows: list = []
+    for item in sorted(visible, key=lambda i: i["top"]):
+        if rows and item["top"] - rows[-1][0]["top"] <= row_gap:
+            rows[-1].append(item)
+        else:
+            rows.append([item])
+    return [i for row in rows for i in sorted(row, key=lambda i: i["left"])]
+
+
 class BrowserSession:
     def __init__(self, data_root: Path, launcher=None):
         self.data_root = Path(data_root)
@@ -155,7 +182,7 @@ class BrowserSession:
     def _list_links(self, script: str, kind: str, what: str) -> str:
         page = self._page()
         items = self._guard(lambda: page.evaluate(script))
-        self.results = [i for i in (items or []) if i.get("href")][:MAX_RESULTS]
+        self.results = reading_order([i for i in (items or []) if i.get("href")])[:MAX_RESULTS]
         if not self.results:
             raise BrowserError(f"The {what} page opened but I could not read any results from it "
                                f"(it may be a consent, sign-in or captcha page). Page: {short(page.title())}")
@@ -176,7 +203,24 @@ class BrowserSession:
         self._guard(lambda: page.wait_for_selector("ytd-video-renderer a#video-title", timeout=10_000))
         return f"YouTube search for '{query}'\n" + self._list_links(_YOUTUBE_JS, "video(s)", "YouTube results")
 
+    def _on_youtube_home(self) -> bool:
+        try:
+            return str(self._page().url).rstrip("/").endswith("youtube.com")
+        except Exception:
+            return False
+
     def openresult(self, number: int) -> str:
+        page = self._page() if self.running or not self.results else None
+        url = str(page.url) if page is not None else ""
+        # count what is on screen now; on a video page keep the list the video was chosen from
+        if "youtube.com" in url and ("/watch" not in url or not self.results):
+            saved = self.results
+            try:
+                self._list_links(_YOUTUBE_PAGE_JS, "video(s)", "YouTube")
+            except BrowserError:
+                if not saved:
+                    raise
+                self.results = saved
         if not self.results:
             raise BrowserError("There are no listed results. Run websearch or youtube first.")
         if not 1 <= number <= len(self.results):

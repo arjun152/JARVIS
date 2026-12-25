@@ -921,3 +921,5 @@ zipp==4.1.2 ; python_full_version < '3.12'
 pillow>=10.0
 sherpa-onnx>=1.10
 mediapipe>=0.10.14
+sentencepiece>=0.2
+    # via -r requirements.in

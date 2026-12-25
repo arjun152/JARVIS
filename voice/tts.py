@@ -53,8 +53,15 @@ VOICES = {                                   # friendly name -> neural voice (al
     "Thomas - British man, calm": "en-GB-ThomasNeural",
     "Ava - warm woman": "en-US-AvaMultilingualNeural",
     "Emma - bright woman": "en-US-EmmaMultilingualNeural",
+    "Jenny - friendly woman": "en-US-JennyNeural",
+    "Aria - confident woman": "en-US-AriaNeural",
+    "Sonia - British woman": "en-GB-SoniaNeural",
+    "Libby - British woman, light": "en-GB-LibbyNeural",
+    "Neerja - Indian woman": "en-IN-NeerjaNeural",
+    "Natasha - Australian woman": "en-AU-NatashaNeural",
 }
 FALLBACK_VOICES = ("en-US-AndrewNeural", "en-US-GuyNeural")
+_WOMEN = ("Ava", "Emma", "Jenny", "Aria", "Sonia", "Libby", "Neerja", "Natasha")
 
 
 def _detect_emotion_prosody(text: str, base_rate_pct: int) -> Tuple[str, str, str]:
@@ -93,6 +100,17 @@ def _rate_to_base_pct(rate_val) -> int:
         return max(-35, min(40, int((num - 175) * 0.35) + 4))
     except Exception:
         return 6
+
+
+def voices_for(text: str, chosen: str) -> tuple:
+    """Hindi and Malayalam replies need a voice that can read that script."""
+    if re.search(r"[\u0d00-\u0d7f]", text):
+        pair = ("ml-IN-MidhunNeural", "ml-IN-SobhanaNeural")
+        return pair[::-1] if any(n in chosen for n in _WOMEN) else pair
+    if re.search(r"[\u0900-\u097f]", text):
+        pair = ("hi-IN-MadhurNeural", "hi-IN-SwaraNeural")
+        return pair[::-1] if any(n in chosen for n in _WOMEN) else pair
+    return (chosen,) + tuple(v for v in FALLBACK_VOICES if v != chosen)
 
 
 SAPI_TEXT_VAR = "JARVIS_SPEAK_TEXT"
@@ -311,7 +329,7 @@ class VoiceEngine:
         except ImportError:
             return None, []
 
-        for voice in (self.voice,) + tuple(v for v in FALLBACK_VOICES if v != self.voice):
+        for voice in voices_for(text, self.voice):
             fd, out_path = tempfile.mkstemp(suffix=".mp3")
             os.close(fd)
             timings: List[Tuple[float, str]] = []

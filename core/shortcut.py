@@ -22,7 +22,7 @@ def script(root: Path, python: str) -> str:
         f"$s.TargetPath = {_ps(str(target))}; "
         f"$s.Arguments = {_ps(chr(34) + str(root / 'main.py') + chr(34) + ' --app')}; "
         f"$s.WorkingDirectory = {_ps(str(root))}; "
-        f"$s.IconLocation = {_ps(str(root / 'assets' / 'jarvis.ico'))}; "
+        f"$s.IconLocation = {_ps(str(root / 'assets' / 'jarvis_inverted.ico'))}; "
         "$s.Description = 'JARVIS voice assistant'; $s.Save() }"
     )
 
@@ -42,4 +42,4 @@ def ensure(root: Path | None = None) -> tuple[bool, str]:
         return False, f"Couldn't create the shortcut: {exc}"
     if done.returncode != 0:
         return False, "Couldn't create the shortcut: " + (done.stderr.strip()[:160] or "PowerShell failed")
-    return True, "JARVIS is now on your Desktop and in the Start menu."
+    return True, "Shortcut created."

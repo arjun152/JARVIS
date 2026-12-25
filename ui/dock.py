@@ -156,7 +156,7 @@ def find_app_window(title_part: str):
             cls, title = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(256)
             user32.GetClassNameW(hwnd, cls, 256)
             user32.GetWindowTextW(hwnd, title, 256)
-            if cls.value == "Chrome_WidgetWin_1" and title_part.lower() in title.value.lower():
+            if cls.value == "Chrome_WidgetWin_1" and title.value.strip().lower() == title_part.lower():
                 found.append(hwnd)
         return True
 

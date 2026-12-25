@@ -29,7 +29,7 @@ async function poll() {
       if (performance.now() - lostSince > 20000) window.close();
     }
   }
-  setTimeout(poll, document.hidden ? 800 : camIsOpen() ? 350 : S && S.state !== "idle" ? 100 : 400);
+  setTimeout(poll, document.hidden ? 800 : camIsOpen() ? 350 : S && S.state !== "idle" ? 60 : 250);
 }
 
 /* ---------------------------------------------------------------- state -> DOM */
@@ -72,12 +72,14 @@ function render(s) {
 
   renderLog(s); renderFeed(s);
   $("ask").classList.toggle("open", !!s.confirm); if (s.confirm) setText("askText", s.confirm);
+  showName(s.assistant);
+  if (s.open_panel === "help") openHelp();
   if (s.open_panel === "ai") openAi();
   if (s.open_panel === "voice") openVoice();
   if (s.open_panel === "camera") openCamera();
   renderCamera(s.camera);
   renderVoice(s.voice);
-  if (!shown.booted) { shown.booted = true; setTimeout(() => $("boot").classList.add("done"), 1100); }
+  
   const sig = JSON.stringify(s.providers);
   if (sig !== provSig) { provSig = sig; renderProviders(s.providers); }
 }
@@ -96,6 +98,12 @@ function lineEl(l, animate) {
   const d = document.createElement("div"); d.className = "ln " + l.cls; if (!animate) d.style.animation = "none";
   const t = document.createElement("time"); t.textContent = l.t.slice(0, 5);
   const sp = document.createElement("span"); sp.textContent = l.text;
+  if (l.text.endsWith("mobile app ⋯")) {       /* small text link straight to the app page */
+    sp.textContent = l.text.slice(0, -1);
+    const go = document.createElement("a"); go.className = "applink"; go.href = "#"; go.textContent = "⋯ Get the app";
+    go.onclick = (e) => { e.preventDefault(); window.showMobileApp?.(); };
+    sp.append(go);
+  }
   d.append(t, sp); return d;
 }
 function renderLog(s) {
@@ -106,7 +114,7 @@ function renderLog(s) {
   $("logEmpty").hidden = s.lines.length > 0 || !!s.partial;
   if (renderedSigs.length && last >= 0 && sigs.length >= renderedSigs.length - 59) {
     const fresh = s.lines.slice(last + 1);
-    if (fresh.length) { for (const l of fresh) { log.insertBefore(lineEl(l, true), $("partialLine")); if (logReady && (l.cls === "sys" || l.cls === "err")) toast(l.text, l.cls); } changed = true; }
+    if (fresh.length) { for (const l of fresh) { log.insertBefore(lineEl(l, true), $("partialLine")); if (logReady && (l.cls === "sys" || l.cls === "err")) toast(l.text.replace(" ⋯", ""), l.cls); } changed = true; }
   } else if (sigs.join("\n") !== renderedSigs.join("\n")) {
     log.innerHTML = ""; for (const l of s.lines) log.appendChild(lineEl(l, false)); changed = true;
   }
@@ -160,8 +168,8 @@ function renderProviders(list) {
     box.appendChild(card);
   }
   const sel = $("akSlot"), keep = sel.value;
-  sel.innerHTML = '<option value="">Current slot</option><option value="new">Next free</option>';
-  for (let i = 1; i <= 9; i++) { const o = document.createElement("option"); o.value = i; o.textContent = "Slot " + i; sel.appendChild(o); }
+  sel.innerHTML = '<option value="new">Add new key</option><option value="">Replace current</option>';
+  for (let i = 1; i <= 50; i++) { const o = document.createElement("option"); o.value = i; o.textContent = "Slot " + i; sel.appendChild(o); }
   sel.value = keep;
 }
 function toast(text, kind) {
@@ -347,6 +355,258 @@ function renderVoice(v) {
 }
 function note2(id, text, cls) { const n = $(id); n.textContent = text; n.className = "note " + (cls || ""); }
 
+
+/* Plasma dust orb (WebGL2). JarvisOrb.draw() returns false when WebGL2 is unavailable. */
+window.JarvisOrb = (function () {
+  const N = 170000;
+  const NOISE = `
+  vec3 m289(vec3 x){return x-floor(x/289.)*289.;} vec4 m289(vec4 x){return x-floor(x/289.)*289.;}
+  vec4 perm(vec4 x){return m289((x*34.+1.)*x);}
+  float snoise(vec3 v){
+    const vec2 C=vec2(1./6.,1./3.); vec3 i=floor(v+dot(v,C.yyy)), x0=v-i+dot(i,C.xxx);
+    vec3 g=step(x0.yzx,x0.xyz), l=1.-g, i1=min(g.xyz,l.zxy), i2=max(g.xyz,l.zxy);
+    vec3 x1=x0-i1+C.x, x2=x0-i2+C.y, x3=x0-.5; i=m289(i);
+    vec4 p=perm(perm(perm(i.z+vec4(0.,i1.z,i2.z,1.))+i.y+vec4(0.,i1.y,i2.y,1.))+i.x+vec4(0.,i1.x,i2.x,1.));
+    vec4 j=p-49.*floor(p/49.), x_=floor(j/7.), y_=floor(j-7.*x_);
+    vec4 x=(x_*2.+.5)/7.-1., y=(y_*2.+.5)/7.-1., h=1.-abs(x)-abs(y);
+    vec4 b0=vec4(x.xy,y.xy), b1=vec4(x.zw,y.zw), s0=floor(b0)*2.+1., s1=floor(b1)*2.+1., sh=-step(h,vec4(0.));
+    vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy, a1=b1.xzyw+s1.xzyw*sh.zzww;
+    vec3 p0=vec3(a0.xy,h.x), p1=vec3(a0.zw,h.y), p2=vec3(a1.xy,h.z), p3=vec3(a1.zw,h.w);
+    vec4 n=1.79284291400159-.85373472095314*vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3));
+    p0*=n.x;p1*=n.y;p2*=n.z;p3*=n.w;
+    vec4 m=max(.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.); m*=m;
+    return 42.*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+  }`;
+  const VS = `#version 300 es
+  precision highp float;
+  uniform float t, lv, boot, px, R; uniform vec2 res, center;
+  uniform vec3 cDeep, cMid, cHot;
+  out vec3 col;
+  ${NOISE}
+  float hu(uint n, uint k){ uint x=n*747796405u+k*2891336453u; x=((x>>((x>>28u)+4u))^x)*277803737u; return float((x>>22u)^x)/4294967295.; }
+  uniform float bands[16]; uniform float rip;
+  void main(){
+    uint n=uint(gl_VertexID); float i=float(gl_VertexID), u=hu(n,1u);
+    float y=1.-2.*(i+.5)/${N}., s=sqrt(1.-y*y), a=float(n*2654435769u)*(6.28318531/4294967296.);
+    vec3 d=vec3(cos(a)*s, y, sin(a)*s);
+    float inner = step(.82,u);                                  // some grains fill the inside
+    float shell = mix(1.+(hu(n,2u)-.5)*.07, .35+.6*hu(n,3u), inner);
+    vec3 flow=d*.95+vec3(0.,0.,t*.16);
+    float big=snoise(flow), mid=snoise(d*2.1-vec3(t*.22));
+    float ang=atan(d.y,d.x)-t*.18;
+    float curl=fract(ang/6.28318+length(d.xy)*.35);               // nautilus-like curl
+    float r=shell*(.86+.26*smoothstep(0.,.85,curl)*(1.-smoothstep(.9,1.,curl))+.24*big+.10*mid);
+    r*=1.+pow(hu(n,6u),6.)*.24;                                  // loose outer dust, the same on every side
+    float bf=(atan(d.x,d.z)/6.28318+.5)*16.; int b0=int(bf)%16;
+    float band=mix(bands[b0],bands[(b0+1)%16],fract(bf));
+    r*=1.+band*.22*(.5+.5*snoise(d*3.2+t*2.))+lv*(.14+.10*rip*sin(length(d.xy)*9.-t*9.+d.y*3.));
+    vec3 p=d*r;
+    float tw=1.3*snoise(d*.7+vec3(t*.09))+(1.-length(p.xy))*1.6; // swirl that folds the cloud into a curl
+    float c=cos(tw), sn=sin(tw); p.xy=mat2(c,sn,-sn,c)*p.xy;
+    float ry=t*.12; p.xz=mat2(cos(ry),sin(ry),-sin(ry),cos(ry))*p.xz;
+    p+=.012*vec3(snoise(d*9.+t*.6), snoise(d*9.+17.), snoise(d*9.+31.));
+    float fold=pow(1.-abs(snoise(d*1.35+vec3(t*.12,0.,0.))),5.); // bright curling ridge
+    float vein=pow(1.-abs(snoise(d*4.6+vec3(0.,t*.25,0.))),7.);  // thin filaments
+    float rim=pow(1.-abs(normalize(p+1e-4).z),2.5);
+    float body=smoothstep(.15,.9,snoise(d*.9+vec3(t*.1)))*.5+smoothstep(.45,.85,curl)*.4;
+    float heat=clamp(body+fold*.7+vein*.45+rim*.35+lv*.25,0.,1.3);
+    vec3 c3=mix(cDeep,cMid,smoothstep(.08,.6,heat)); c3=mix(c3,cHot,smoothstep(.6,1.15,heat));
+    col=c3*(.13+.24*heat+.09*rim)*(.6+.8*hu(n,4u))*boot;
+    float persp=1./(1.-p.z*.18);
+    vec2 pos=center+p.xy*R*persp*vec2(1.,-1.);
+    gl_Position=vec4(pos/res*2.-1.,0.,1.); gl_Position.y*=-1.;
+    gl_PointSize=(1.+.9*hu(n,5u))*px*persp;
+    col*=clamp(pow(R/(150.*px),1.3),.8,2.2)*.85;
+  }`;
+  const FS = `#version 300 es
+  precision highp float; in vec3 col; out vec4 o;
+  void main(){ float d=length(gl_PointCoord-.5)*2.; vec3 c=col*smoothstep(1.,.2,d); o=vec4(c,max(c.r,max(c.g,c.b))); }`;
+  const HVS = `#version 300 es
+  void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }`;
+  const HFS = `#version 300 es
+  precision highp float; uniform vec2 res, center; uniform float R, k; uniform vec3 cDeep; out vec4 o;
+  void main(){ vec2 q=vec2(gl_FragCoord.x, res.y-gl_FragCoord.y); float d=length(q-center)/R;
+    vec3 c=cDeep*(.50*exp(-d*d*1.1)+.12*exp(-d*.9))*k*smoothstep(3.2,1.6,d); o=vec4(c,max(c.r,max(c.g,c.b))); }`;
+
+  // geometric lattice inside the dust: two counter-turning polyhedra with light running along the edges
+  const LVS = `#version 300 es
+  precision highp float; layout(location=0) in vec3 a; layout(location=1) in vec3 m;   // m: along edge, edge id, layer
+  uniform float t, lv, R; uniform vec2 res, center; out float s; out float id;
+  void main(){
+    float dir=m.z<.5?1.:-1.4, ay=t*.35*dir, ax=.45+t*.17*dir;
+    vec3 p=a*(m.z<.5?.74:.45)*(1.+lv*.22+.03*sin(t*1.3+m.z*3.));
+    float c=cos(ay), n=sin(ay); p.xz=mat2(c,n,-n,c)*p.xz; c=cos(ax); n=sin(ax); p.yz=mat2(c,n,-n,c)*p.yz;
+    vec2 pos=center+p.xy*R/(1.-p.z*.18)*vec2(1.,-1.);
+    gl_Position=vec4(pos.x/res.x*2.-1., 1.-pos.y/res.y*2., 0., 1.); s=m.x; id=m.y;
+  }`;
+  const LFS = `#version 300 es
+  precision highp float; in float s; in float id; uniform float t, lv, boot; uniform vec3 cMid, cHot; out vec4 o;
+  void main(){
+    float h=fract(sin(id*91.7)*4375.5), run=exp(-pow((fract(s-t*(.35+.4*h)+h)-.5)*9.,2.));
+    vec3 c=(cMid*.30+cHot*run*(.85+lv))*boot; o=vec4(c,max(c.r,max(c.g,c.b)));
+  }`;
+  function solid(verts, layer, out, first) {           // edges = the closest vertex pairs
+    const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const v = verts.map((p) => { const l = Math.hypot(...p); return p.map((x) => x / l); });
+    let min = 9; v.forEach((p, i) => v.forEach((q, j) => { if (i < j) min = Math.min(min, d(p, q)); }));
+    let id = first;
+    v.forEach((p, i) => v.forEach((q, j) => { if (i < j && d(p, q) < min * 1.05) { out.push(...p, 0, id, layer, ...q, 1, id, layer); id++; } }));
+  }
+  let lines, vao, lineCount = 0;
+  function lattice() {
+    const f = 1.618034, ico = [], out = [];
+    for (const a of [-1, 1]) for (const b of [-f, f]) ico.push([0, a, b], [a, b, 0], [b, 0, a]);
+    solid(ico, 0, out, 0);
+    solid([[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]], 1, out, 40);
+    lines = program(LVS, LFS); vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
+    for (const [loc, off] of [[0, 0], [1, 12]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, off); }
+    gl.bindVertexArray(null); lineCount = out.length / 6;
+  }
+
+  const PAL = {                       // deep, mid, hot
+    idle: [[.85,.04,.02],[1,.30,.04],[1,.82,.45]],
+    listening: [[.90,.08,.02],[1,.45,.06],[1,.88,.55]],
+    thinking: [[.03,.14,.85],[.12,.50,1],[.80,.94,1]],
+    error: [[.55,0,.02],[.85,.05,.05],[1,.45,.35]],
+  };
+  PAL.speaking = PAL.listening;
+  let tk = 0, calm = 0, soft = 0; let peak = .25; const bnd = new Float32Array(16);
+  let gl, cv, dust, halo, t = 0, lvl = 0, boot = 0, dead = false;
+  const cur = PAL.idle.map((c) => c.slice());
+  const speed = { idle: .7, listening: 1.1, thinking: .4, speaking: .4, error: .4 };
+  let spd = .7;
+
+  function program(vs, fs) {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; return { p, u: (n) => (n in u ? u[n] : (u[n] = gl.getUniformLocation(p, n))) };
+  }
+  function setup() { dust = program(VS, FS); halo = program(HVS, HFS); lattice(); }
+  function init(under) {
+    cv = document.createElement("canvas");
+    cv.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+    gl = cv.getContext("webgl2", { antialias: false, premultipliedAlpha: true });
+    if (!gl) { dead = true; return; }
+    try { setup(); } catch (e) { console.error("orb:", e); dead = true; return; }
+    cv.addEventListener("webglcontextlost", (e) => e.preventDefault());
+    cv.addEventListener("webglcontextrestored", setup);
+    under.after(cv);
+  }
+  function draw(under, dt, state, level, spectrum) {
+    if (!gl && !dead) init(under);
+    if (dead) return false;
+    const W = under.clientWidth, H = under.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(W * dpr), h = Math.round(H * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const k = 1 - Math.exp(-dt * 4);
+    // auto gain: a quiet mic moves the orb as much as a loud one
+    peak = Math.max(level, peak * Math.exp(-dt * .25), .25);
+    const loud = state !== "thinking" && level > .03 ? Math.min(1, level / peak) : 0;
+    lvl += (loud - lvl) * (1 - Math.exp(-dt * (loud > lvl ? 22 : 7)));
+    for (let i = 0; i < 16; i++) bnd[i] = state === "listening" || state === "speaking"
+      ? Math.min(1, ((spectrum[i * 3] || 0) + (spectrum[i * 3 + 1] || 0) + (spectrum[i * 3 + 2] || 0)) / 3 * 1.4) : bnd[i] * Math.exp(-dt * 6);
+    spd += ((speed[state] || .7) - spd) * k; // while JARVIS talks: a slow, gentle breath. tk eases between the two styles so there is no jump
+    tk += ((state === "speaking" ? 1 : 0) - tk) * k;
+    calm += (lvl - calm) * (1 - Math.exp(-dt * 2.5));
+    soft += (calm - soft) * (1 - Math.exp(-dt * 4));          // second pass rounds off the steps between updates
+    const lv = lvl * (1 - tk) + soft * .28 * tk;
+    t += dt * (spd + lvl * 1.2 * (1 - tk)); boot = Math.min(1, boot + dt / 1.7);
+    const goal = PAL[state] || PAL.idle;
+    cur.forEach((c, i) => c.forEach((v, j) => { c[j] = v + (goal[i][j] - v) * k; }));
+    const R = Math.max(10, Math.min(w * .21, (h - 120 * dpr) / 2.6)) * (1 + .08 * lv) * (.6 + .4 * boot);
+    gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(halo.p);
+    gl.uniform2f(halo.u("res"), w, h); gl.uniform2f(halo.u("center"), w / 2, h * .485);
+    gl.uniform1f(halo.u("R"), R); gl.uniform1f(halo.u("k"), boot * (1 + .7 * lv)); gl.uniform3fv(halo.u("cDeep"), cur[0]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.useProgram(dust.p);
+    gl.uniform2f(dust.u("res"), w, h); gl.uniform2f(dust.u("center"), w / 2, h * .485);
+    gl.uniform1fv(dust.u("bands[0]"), bnd.map((v) => v * (1 - tk))); gl.uniform1f(dust.u("rip"), 1 - tk); gl.uniform1f(dust.u("t"), t); gl.uniform1f(dust.u("lv"), lv); gl.uniform1f(dust.u("boot"), boot);
+    gl.uniform1f(dust.u("R"), R); gl.uniform1f(dust.u("px"), Math.max(1, Math.min(1.35, R / 300)));
+    gl.uniform3fv(dust.u("cDeep"), cur[0]); gl.uniform3fv(dust.u("cMid"), cur[1]); gl.uniform3fv(dust.u("cHot"), cur[2]);
+    gl.drawArrays(gl.POINTS, 0, N);
+    gl.useProgram(lines.p); gl.bindVertexArray(vao);
+    gl.uniform2f(lines.u("res"), w, h); gl.uniform2f(lines.u("center"), w / 2, h * .485);
+    gl.uniform1f(lines.u("t"), t); gl.uniform1f(lines.u("lv"), lv); gl.uniform1f(lines.u("boot"), boot); gl.uniform1f(lines.u("R"), R);
+    gl.uniform3fv(lines.u("cMid"), cur[1]); gl.uniform3fv(lines.u("cHot"), cur[2]);
+    gl.drawArrays(gl.LINES, 0, lineCount); gl.bindVertexArray(null);
+    return true;
+  }
+  return { draw };
+})();
+
+/* ---------------------------------------------------------------- the neural orb (matches the reference video) */
+const OR = { pts: [], rot: 0, boot: 0, col: [255, 92, 40], lv: 0, prev: 0 };
+(function buildOrb() {
+  const r = rng(7), N = 1500;
+  for (let i = 0; i < N; i++) {
+    const v = r() * 2 - 1, th = r() * TAU, s = Math.sqrt(1 - v * v);
+    OR.pts.push({ ux: s * Math.cos(th), uy: v, uz: s * Math.sin(th), ph: r() * TAU, sz: .45 + r() * 1.1, hot: r() < .18 });
+  }
+})();
+const ORB_DOT = sprite("255,120,60", 48), ORB_HOT = sprite("255,214,150", 48), ORB_GLOW = sprite("255,80,30", 128);
+const ORB_BLUE = sprite("90,150,255", 48), ORB_BLUE_GLOW = sprite("50,110,255", 128);
+
+function frameOrb(now, dt) {
+  const state = S ? S.state : "idle", level = S ? S.level : 0, spec = S && S.spectrum.length ? S.spectrum : null;
+  OR.lv = lerp(OR.lv, level, ease(dt, level > OR.lv ? 16 : 5));
+  for (let b = 0; b < 32; b++) {                                  // voice bands, smoothed so the shape flows
+    const t = spec ? (spec[Math.min(spec.length - 1, Math.floor(b * spec.length / 32))] || 0)
+      : state === "idle" ? 0 : level * (.35 + .65 * Math.abs(Math.sin(now / 230 + b * .6)));
+    bandS[b] = lerp(bandS[b], clamp(t * 1.25), ease(dt, t > bandS[b] ? 20 : 6));
+  }
+  if (window.JarvisOrb && JarvisOrb.draw(cv, dt, state, level, bandS)) { cx2.clearRect(0, 0, cv.width, cv.height); return; }
+  // no WebGL2: the simple particle orb below, with a note saying so
+  const thinking = state === "thinking";
+  const goalSpin = { idle: .12, listening: .2, thinking: .1, speaking: .12, error: .05 }[state] || .12;
+  G.spin = lerp(G.spin || .12, goalSpin, ease(dt, 2)); G.rot = (G.rot || 0) + dt * G.spin;
+  OR.boot = clamp(OR.boot + dt / 1.7);
+  const bootE = 1 - Math.pow(1 - OR.boot, 3);
+  const goal = thinking ? [70, 150, 255] : state === "error" ? [220, 40, 40]
+    : (state === "listening" || state === "speaking") ? [255, 140, 60] : [255, 92, 40];
+  for (let i = 0; i < 3; i++) OR.col[i] = lerp(OR.col[i], goal[i], ease(dt, 3));
+  const dot = thinking ? ORB_BLUE : ORB_DOT, hot = thinking ? ORB_BLUE : ORB_HOT, glow = thinking ? ORB_BLUE_GLOW : ORB_GLOW;
+
+  const ctx = cx2; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+  const R = Math.min(W * .21, (H - 120) / 2.5) * (1 + .05 * OR.lv) * (.55 + .45 * bootE);
+  mouse.x = lerp(mouse.x, mouse.tx, ease(dt, 3)); mouse.y = lerp(mouse.y, mouse.ty, ease(dt, 3));
+  const cx = W / 2 + mouse.x * 12, cy = H * .485 + mouse.y * 8;
+  const t = now / 1000, cr = Math.cos(G.rot), sr = Math.sin(G.rot);
+
+  ctx.globalCompositeOperation = "lighter";
+  // soft bloom behind the orb, the way the video's orb glows into the dark
+  ctx.globalAlpha = (.7 + .3 * OR.lv) * bootE;
+  ctx.drawImage(glow, cx - R * 1.9, cy - R * 1.9, R * 3.8, R * 3.8);
+  ctx.globalAlpha = 1;
+
+  // the particles: a lumpy blob that bulges where your voice is loud
+  for (let i = 0; i < OR.pts.length; i++) {
+    const p = OR.pts[i], ux = p.ux, uy = p.uy, uz = p.uz;
+    const lon = Math.floor(((Math.atan2(uz, ux) + Math.PI) / TAU) * 32) % 32;
+    const lumps = .09 * Math.sin(3.1 * ux + t * .9 + p.ph) + .07 * Math.sin(4.3 * uy - t * .7 + p.ph * .5)
+      + .05 * Math.cos(5.2 * uz + t * 1.1) + .02 * Math.sin(p.ph + t * 2.2);
+    const voice = bandS[lon] * .32 * (.35 + .65 * (uy + 1) / 2);
+    const rad = (1 + lumps + voice) * R;
+    const x = ux * rad, y = uy * rad, z = uz * rad;
+    const x1 = x * cr - z * sr, z1 = x * sr + z * cr;
+    const depth = (z1 / R + 1) / 2;                                  // 0 = back, 1 = front
+    const s = p.sz * (3.4 + 3 * depth) * (.85 + .5 * OR.lv);
+    ctx.globalAlpha = (.3 + .7 * depth) * bootE;
+    const img = p.hot && depth > .55 ? hot : dot;
+    ctx.drawImage(img, cx + x1 - s, cy + y - s, s * 2, s * 2);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#888"; ctx.font = "12px sans-serif"; ctx.fillText("Basic orb: WebGL2 is not available", 12, H - 12);
+}
+
 /* ---------------------------------------------------------------- the particle globe */
 const cv = $("globe"), cx2 = cv.getContext("2d");
 let W = 0, H = 0, DPR = 1, dprLevel = 1.5;     // dprLevel must exist before fit() first runs
@@ -407,7 +667,7 @@ function frameGlobe(now, dt) {
   }
   if (V.lv - V.prev > .1 && now - lastRipple > 240) { ripples.push(now); lastRipple = now; }   // a ripple on every burst of voice
   V.prev = lerp(V.prev, V.lv, ease(dt, 10));
-  const goalSpin = { idle: .1, listening: .16, thinking: .42, speaking: .22, error: .05 }[state] || .1;
+  const goalSpin = { idle: .1, listening: .16, thinking: .1, speaking: .12, error: .05 }[state] || .1;
   G.spin = lerp(G.spin, goalSpin, ease(dt, 2)); G.rot += dt * G.spin; G.boot = clamp(G.boot + dt / 1.7);
   for (let i = 0; i < 3; i++) acc.cur[i] = lerp(acc.cur[i], acc.goal[i], ease(dt, 4));
   document.documentElement.style.setProperty("--accent", `rgb(${acc.cur.map(Math.round)})`);
@@ -456,7 +716,7 @@ function frameGlobe(now, dt) {
 
   // the dark body of the sphere, so the points read as light on glass
   ctx.globalCompositeOperation = "source-over";
-  g = ctx.createRadialGradient(cx - R * .25, cy - R * .25, R * .1, cx, cy, R * 1.02);
+  let g = ctx.createRadialGradient(cx - R * .25, cy - R * .25, R * .1, cx, cy, R * 1.02);
   g.addColorStop(0, `rgba(8,14,18,${.88 * bootE})`); g.addColorStop(.8, `rgba(6,11,15,${.78 * bootE})`); g.addColorStop(1, `rgba(10,16,20,${.2 * bootE})`);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.02, 0, TAU); ctx.fill();
   ctx.strokeStyle = `rgba(105,191,218,${.16 * bootE})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, R * 1.02, 0, TAU); ctx.stroke();
@@ -493,7 +753,7 @@ function frameGlobe(now, dt) {
   }
   ctx.globalAlpha = 1;
   // data sparks racing along the network
-  const speedUp = state === "thinking" ? 3 : 1 + 2 * lv;
+  const speedUp = state === "thinking" ? .4 : 1 + 2 * lv;
   for (const sp2 of (G.lvl < 2 ? G.sparks : [])) {
     sp2.t += dt * sp2.v * speedUp; if (sp2.t > 1) { sp2.t = 0; sp2.e = Math.floor(Math.random() * G.edges.length); }
     const [a, b] = G.edges[sp2.e], x = lerp(sx[a], sx[b], sp2.t), y = lerp(sy[a], sy[b], sp2.t), d = (sz[a] + 1) / 2;
@@ -525,7 +785,7 @@ function frameGlobe(now, dt) {
   if (V.arcs > .01) {
     ctx.save(); ctx.translate(cx, cy); ctx.lineCap = "round";
     [[1.24, 2, .9, "227,199,102"], [1.33, 1.4, -1.3, "105,191,218"], [1.42, 1, 1.9, "255,190,110"]].forEach(([rr, w, sp3, col], i) => {
-      ctx.strokeStyle = `rgba(${col},${.8 * V.arcs})`; ctx.lineWidth = w; const a = now / 1000 * sp3 + i;
+      ctx.strokeStyle = `rgba(${col},${.8 * V.arcs})`; ctx.lineWidth = w; const a = now / 1000 * sp3 * .15 + i;
       ctx.beginPath(); ctx.arc(0, 0, R * rr, a, a + 1.5); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, R * rr, a + 3.3, a + 4.2); ctx.stroke();
     });
     ctx.restore();
@@ -574,7 +834,7 @@ function frameGlobe(now, dt) {
     const flowAmt = Math.max(V.arcs, V.ring * .8);
     if (flowAmt > .02) {
       for (const f of flow) {
-        f.r -= dt * f.v * (.6 + 1.4 * flowAmt); if (f.r < 1.08) { f.r = 1.9 + Math.random() * .7; f.a = Math.random() * TAU; }
+        f.r -= dt * (state === "thinking" || state === "speaking" ? .25 : 1) * f.v * (.6 + 1.4 * flowAmt); if (f.r < 1.08) { f.r = 1.9 + Math.random() * .7; f.a = Math.random() * TAU; }
         const px = cx + Math.cos(f.a + (1.9 - f.r) * .7) * R * f.r, py = cy + Math.sin(f.a + (1.9 - f.r) * .7) * R * f.r * .92;
         ctx.fillStyle = `rgba(${acc.cur.map(Math.round)},${.65 * flowAmt * clamp((1.9 - f.r) * 1.6)})`; ctx.fillRect(px - 1, py - 1, 2, 2);
       }
@@ -666,12 +926,13 @@ function safely(fn, ...args) {
   try { fn(...args); } catch (e) { if (!warned) { warned = true; console.error("HUD frame error:", e); } }   // one bad frame never stops the animation
 }
 function frameGap() {                                                  // ms between drawn frames
-  const mode = S ? S.perf : "auto", busy = S && (S.state !== "idle" || S.level > .02);
-  if (document.body.classList.contains("modal-open")) return 66;      // a panel covers the globe: 15 frames a second is plenty
-  if (mode === "high") return 15;
-  if (mode === "low") return busy ? 80 : 200;
-  if (!document.hasFocus()) return 200;                                // you are working in another window
-  return 33;                                                           // auto: a steady 30 fps while you are looking at it
+  const busy = S && (S.state !== "idle" || S.level > .02);
+  if (document.hidden) return 1000;
+  if (document.body.classList.contains("modal-open")) return 200;
+  if (S && S.perf === "low") return busy ? 80 : 250;
+  if (S && (S.state === "listening" || S.state === "speaking")) return 16;   // full smoothness during a conversation
+  if (busy) return 33;
+  return document.hasFocus() ? 66 : 250;
 }
 function governor(costMs) {
   G.cost = lerp(G.cost, costMs, .08);
@@ -685,14 +946,52 @@ function governor(costMs) {
   const want = G.lvl >= 1 ? 1 : 1.5;
   if (want !== dprLevel) { dprLevel = want; fit(); }
 }
+/* ---- halftone sphere from the app icon, moved by flowing waves ---- */
+const ICO_D=[[430,176,7.0],[451,176,9.2],[492,177,3.6],[513,176,6.7],[533,176,9.2],[554,176,9.4],[595,176,2.0],[472,177,5.7],[575,177,5.4],[369,197,2.8],[390,197,5.4],[410,197,9.2],[431,197,11.2],[451,197,8.5],[472,197,5.0],[492,197,5.0],[513,197,9.8],[534,197,10.6],[554,197,8.5],[575,197,5.7],[595,197,4.0],[616,197,5.0],[636,197,3.6],[328,217,2.2],[348,217,3.6],[369,218,5.0],[390,217,8.5],[410,217,11.4],[431,217,10.3],[452,218,5.7],[472,218,3.6],[492,217,7.6],[534,217,8.9],[575,218,3.2],[595,217,5.7],[616,217,8.0],[636,217,8.0],[657,217,7.3],[678,218,3.6],[513,218,10.8],[554,218,5.7],[307,238,2.8],[328,238,5.0],[348,238,6.3],[369,238,9.2],[390,238,11.7],[410,238,10.8],[431,238,7.2],[451,238,4.0],[472,238,6.1],[492,238,10.6],[513,238,10.8],[534,238,6.7],[554,238,4.0],[575,238,5.7],[595,238,8.5],[616,238,8.9],[637,238,8.0],[657,238,7.6],[678,238,6.7],[698,238,5.8],[287,258,5.4],[307,258,7.6],[328,258,8.5],[348,258,10.6],[369,258,11.4],[390,258,10.4],[410,258,7.6],[431,259,3.2],[452,258,5.0],[472,258,8.9],[513,258,7.8],[534,259,3.6],[575,258,8.1],[595,258,8.9],[616,258,7.8],[636,258,6.7],[657,258,6.4],[677,258,6.4],[698,258,6.3],[719,258,6.0],[492,259,10.6],[554,259,5.0],[266,279,7.2],[287,279,10.8],[307,279,11.7],[328,279,11.4],[348,279,11.0],[369,279,9.2],[389,279,6.3],[410,279,4.5],[430,279,5.0],[451,279,8.2],[472,279,11.2],[492,279,8.9],[513,279,5.0],[534,279,4.0],[554,279,7.2],[574,279,9.2],[595,279,8.5],[616,279,6.3],[636,279,5.1],[657,279,6.4],[678,279,6.3],[698,279,6.3],[718,279,5.7],[739,279,5.7],[245,300,7.0],[266,300,10.6],[286,299,9.4],[307,300,8.6],[328,300,8.0],[348,300,5.7],[369,300,4.0],[389,300,4.0],[410,300,5.4],[431,299,8.5],[451,299,11.2],[472,300,9.8],[534,299,6.4],[554,299,9.8],[574,300,8.5],[595,299,6.3],[636,300,5.8],[657,300,6.3],[677,300,6.1],[698,300,5.8],[719,300,5.4],[739,300,5.4],[760,300,5.0],[492,300,5.8],[513,300,4.0],[533,300,6.4],[616,300,4.2],[225,320,2.0],[245,320,5.0],[266,320,4.5],[286,320,3.6],[307,320,4.0],[327,320,4.0],[348,320,5.0],[369,320,6.1],[389,320,7.8],[410,320,10.2],[431,320,11.2],[451,320,9.8],[472,320,5.8],[492,320,3.6],[513,320,6.7],[534,320,9.0],[554,320,9.2],[574,320,6.3],[595,320,4.1],[616,320,5.7],[636,320,6.7],[657,320,6.3],[677,320,6.1],[698,320,6.0],[718,320,5.4],[739,320,5.7],[760,320,5.0],[780,320,5.0],[224,340,3.6],[245,340,5.0],[286,340,7.2],[307,340,8.1],[328,340,8.1],[348,340,9.4],[390,340,10.8],[410,340,10.8],[431,340,8.1],[451,340,5.4],[472,340,4.0],[492,340,6.7],[513,340,9.5],[554,340,7.0],[574,340,4.0],[595,340,5.7],[616,340,6.7],[636,340,6.7],[657,340,6.0],[677,340,5.7],[698,340,5.7],[718,340,5.4],[739,340,5.4],[760,340,5.0],[780,340,5.0],[266,341,5.8],[369,341,10.8],[533,341,9.2],[801,341,2.2],[204,362,2.8],[224,361,7.2],[245,361,10.0],[266,361,11.3],[286,361,11.2],[307,361,11.3],[328,361,11.2],[348,361,10.8],[369,361,9.8],[390,361,8.0],[410,361,6.1],[431,361,4.1],[451,361,5.0],[472,361,7.1],[492,361,10.0],[513,361,10.0],[533,361,7.0],[554,361,4.5],[575,361,5.8],[595,361,7.1],[616,361,6.7],[636,361,6.3],[657,361,6.3],[677,361,5.8],[698,361,5.8],[718,361,5.4],[739,361,5.4],[760,361,5.0],[780,361,5.0],[801,361,4.1],[245,382,10.6],[760,382,4.2],[204,382,7.2],[225,382,11.2],[266,382,8.9],[286,382,7.0],[307,382,6.4],[328,382,5.0],[348,382,4.1],[369,382,4.0],[389,382,4.0],[410,382,5.0],[431,382,6.4],[451,382,8.5],[472,382,10.0],[492,382,9.2],[513,382,7.0],[533,382,4.1],[554,382,5.7],[575,382,7.0],[595,382,6.7],[615,382,6.3],[636,382,5.8],[657,382,5.8],[677,382,5.7],[698,382,5.4],[718,382,5.1],[739,382,5.4],[780,382,5.0],[800,382,4.1],[820,382,2.8],[204,402,11.0],[224,402,10.6],[245,402,6.4],[266,402,5.0],[286,402,3.6],[307,402,4.5],[328,402,5.0],[348,402,6.7],[369,402,7.6],[389,402,8.0],[410,402,9.4],[431,402,10.3],[451,402,10.2],[472,402,8.5],[492,402,6.3],[513,402,4.1],[534,402,5.7],[554,402,7.6],[575,402,7.1],[595,402,6.7],[616,402,6.0],[636,402,5.8],[657,402,5.8],[678,402,5.4],[698,402,5.4],[718,402,5.0],[739,402,5.0],[759,402,4.5],[780,402,4.2],[801,402,4.1],[821,402,3.6],[534,422,7.1],[574,422,6.3],[657,422,5.7],[677,422,5.4],[718,422,5.0],[739,422,5.0],[760,422,4.2],[821,422,3.6],[184,423,5.8],[204,423,10.2],[225,423,5.8],[245,423,4.0],[266,423,5.8],[286,423,7.8],[307,423,9.5],[328,423,10.6],[348,423,11.2],[369,423,10.8],[390,423,10.3],[410,423,9.8],[431,423,8.2],[451,423,6.3],[472,423,5.0],[492,423,5.0],[513,423,6.7],[554,423,7.6],[595,423,6.3],[616,423,6.1],[636,423,5.7],[698,423,5.4],[780,423,4.5],[800,423,4.0],[184,443,7.6],[204,443,5.1],[224,444,3.6],[245,443,7.6],[266,443,10.0],[286,443,10.6],[307,443,10.3],[328,443,8.5],[348,444,7.2],[369,443,6.7],[390,444,5.0],[410,444,4.5],[451,444,4.5],[472,443,6.1],[492,444,7.0],[513,443,7.6],[533,443,7.1],[554,444,6.7],[575,443,6.3],[595,443,6.0],[616,443,5.8],[636,444,5.4],[657,443,5.4],[677,443,5.0],[698,444,5.0],[718,443,4.5],[739,443,5.0],[760,444,4.1],[780,443,4.1],[800,443,4.0],[821,444,3.6],[841,443,2.8],[431,444,4.1],[841,464,2.8],[184,464,5.0],[204,464,5.0],[225,464,8.0],[245,464,10.6],[266,464,10.6],[286,464,8.0],[307,464,6.3],[328,464,5.0],[348,464,4.5],[369,464,5.0],[390,464,5.0],[410,464,7.0],[431,464,7.8],[451,464,7.8],[472,464,8.1],[492,464,7.6],[513,464,7.6],[534,464,6.7],[554,464,6.7],[574,464,5.8],[595,464,6.0],[616,464,5.7],[636,464,5.7],[657,464,5.4],[677,464,5.0],[698,464,5.0],[718,464,4.5],[739,464,4.5],[760,464,4.0],[780,464,4.2],[800,464,3.6],[821,464,3.6],[183,484,4.0],[204,484,8.0],[225,484,10.8],[245,484,9.4],[286,484,4.0],[307,484,4.1],[328,484,5.7],[348,484,7.6],[369,484,8.2],[390,484,8.1],[410,484,8.5],[431,484,8.2],[451,484,7.8],[472,484,7.6],[492,484,7.0],[513,484,6.7],[533,484,6.7],[554,484,6.3],[575,484,6.3],[595,484,5.8],[616,484,5.7],[636,484,5.4],[657,484,5.4],[678,484,5.0],[698,484,5.0],[718,484,4.5],[739,484,4.5],[760,484,4.0],[780,484,4.0],[800,484,3.6],[821,484,3.2],[841,484,3.0],[266,485,6.7],[307,505,7.6],[348,504,8.5],[390,504,7.8],[410,504,7.8],[492,504,6.3],[183,505,6.4],[204,505,10.8],[225,505,10.0],[245,505,6.3],[266,505,3.6],[286,505,5.0],[327,505,8.5],[369,505,8.2],[389,505,7.8],[431,505,7.6],[451,505,7.2],[472,505,6.7],[513,505,6.7],[533,505,6.3],[554,505,6.1],[575,505,5.7],[595,505,5.8],[616,505,5.4],[636,505,5.4],[657,505,5.0],[677,505,5.0],[698,505,5.0],[718,505,4.1],[739,505,4.5],[760,505,3.6],[780,505,4.0],[800,505,3.6],[821,505,3.2],[841,505,2.8],[183,525,9.5],[204,525,10.6],[225,525,6.7],[245,525,3.6],[266,526,5.7],[286,525,8.5],[307,525,9.1],[328,525,8.5],[348,525,8.5],[369,525,8.1],[390,525,7.6],[410,525,7.6],[431,525,7.3],[451,525,7.0],[472,525,6.7],[492,525,6.3],[513,525,6.3],[533,525,5.8],[554,525,5.8],[575,525,5.7],[595,525,5.4],[616,525,5.0],[636,525,5.1],[657,525,5.0],[677,525,4.5],[698,525,4.1],[718,525,4.0],[739,525,3.6],[759,525,3.6],[780,525,3.6],[800,525,3.2],[821,526,2.8],[841,526,2.8],[390,545,7.2],[184,546,9.4],[204,546,7.2],[224,546,3.6],[245,546,6.0],[266,546,8.9],[286,546,8.9],[307,546,8.5],[328,546,8.0],[348,546,7.8],[369,546,7.8],[389,546,7.2],[410,546,7.2],[431,546,7.1],[451,546,7.0],[472,546,6.4],[492,546,6.3],[513,546,6.3],[533,546,5.7],[554,546,6.0],[575,546,5.7],[595,546,5.7],[616,546,5.0],[636,546,5.1],[657,546,5.0],[677,546,5.0],[698,546,4.2],[718,546,4.0],[739,546,4.0],[759,546,3.6],[780,546,3.2],[800,546,3.0],[820,546,2.8],[841,546,2.8],[184,566,6.3],[204,566,4.5],[225,566,5.0],[245,566,8.9],[266,566,8.9],[286,566,8.5],[307,566,8.5],[328,566,7.8],[348,566,7.6],[369,566,7.6],[390,566,7.1],[410,566,7.1],[431,566,6.7],[451,566,6.7],[472,566,6.3],[492,566,6.0],[513,566,5.8],[533,566,5.4],[554,566,5.4],[574,566,5.0],[595,566,5.0],[616,566,5.0],[636,566,5.0],[657,566,4.2],[677,566,4.1],[698,566,4.0],[718,566,3.6],[739,566,3.6],[759,566,3.2],[780,566,3.2],[800,566,2.8],[821,566,2.8],[840,566,2.2],[183,587,4.2],[204,587,4.2],[225,587,8.0],[245,587,9.2],[266,587,8.9],[286,587,8.1],[307,587,8.1],[328,587,7.8],[348,587,7.2],[369,587,7.3],[390,587,7.1],[410,587,7.0],[431,587,6.7],[451,587,6.3],[472,587,6.1],[492,587,5.8],[513,587,5.8],[533,587,5.7],[554,587,5.7],[574,587,5.0],[595,587,5.1],[616,587,5.0],[636,587,5.0],[657,587,4.5],[677,587,4.2],[698,587,4.0],[718,587,3.6],[739,587,3.6],[759,587,3.0],[780,587,3.2],[800,587,2.8],[821,587,2.8],[840,587,2.2],[204,608,4.5],[224,607,8.9],[245,607,8.9],[266,607,8.5],[286,608,7.8],[307,608,7.6],[348,608,7.1],[369,608,7.0],[390,607,6.7],[410,607,6.4],[431,608,6.1],[451,607,6.1],[472,608,5.7],[492,608,5.7],[513,608,5.4],[533,607,5.1],[554,608,5.0],[574,607,5.0],[595,607,5.0],[616,607,4.2],[636,607,4.5],[657,608,4.0],[677,607,4.0],[698,607,3.6],[718,607,3.6],[739,607,3.6],[759,608,2.8],[780,607,2.8],[800,607,2.8],[821,607,2.2],[328,608,7.6],[389,608,6.7],[204,628,6.4],[224,628,9.2],[245,628,8.6],[266,628,7.8],[286,628,7.6],[307,628,7.6],[328,628,7.2],[348,628,7.0],[369,628,7.1],[389,628,6.7],[410,628,6.3],[431,628,6.3],[451,628,6.1],[472,628,5.8],[492,628,5.7],[513,628,5.7],[533,628,5.4],[554,628,5.0],[574,628,5.0],[595,628,5.0],[616,628,4.5],[636,628,4.2],[657,628,4.1],[677,628,4.0],[698,628,3.6],[718,628,3.6],[739,628,3.6],[759,628,3.0],[780,628,3.0],[800,628,2.8],[821,628,2.8],[224,648,8.5],[245,648,8.1],[266,648,7.8],[286,648,7.6],[307,648,7.1],[328,648,7.1],[348,648,7.0],[369,648,6.7],[389,648,6.7],[410,648,6.3],[431,648,6.3],[451,648,5.8],[472,648,5.8],[492,648,5.7],[533,648,5.0],[554,648,5.0],[595,648,4.2],[657,648,4.0],[677,648,3.6],[698,648,3.2],[718,648,3.2],[739,648,3.0],[759,648,2.8],[780,648,2.8],[800,648,2.2],[820,648,2.0],[204,649,4.5],[513,649,5.4],[575,649,4.5],[616,649,4.1],[636,649,4.1],[224,669,7.6],[245,669,8.0],[266,669,8.0],[287,669,7.3],[307,669,7.2],[328,669,7.0],[348,669,7.0],[369,669,7.0],[390,669,6.3],[410,669,6.3],[430,669,5.8],[451,669,6.1],[472,669,5.8],[492,669,5.7],[513,669,5.7],[534,669,5.0],[554,669,5.0],[574,669,4.5],[595,669,4.5],[616,669,4.0],[636,669,4.1],[657,669,4.0],[677,669,3.6],[698,669,3.6],[718,669,3.2],[739,669,3.0],[759,669,2.8],[780,669,2.8],[800,669,2.8],[286,690,7.1],[307,690,7.0],[348,690,6.4],[369,690,6.3],[410,690,5.7],[431,690,5.7],[718,690,2.8],[759,690,2.2],[780,689,2.2],[225,690,3.0],[245,690,7.8],[266,690,7.6],[328,690,6.7],[390,690,6.1],[451,690,5.7],[472,690,5.4],[492,690,5.4],[513,690,5.4],[533,690,5.0],[554,690,5.0],[574,690,4.2],[595,690,4.5],[616,690,4.0],[636,690,4.0],[657,690,4.0],[677,690,3.6],[698,690,3.0],[739,690,2.8],[245,710,5.7],[513,710,5.0],[718,710,2.8],[266,710,7.6],[287,710,7.1],[307,710,7.1],[328,710,7.0],[348,710,6.7],[369,710,6.7],[389,710,6.3],[410,710,6.1],[431,710,5.8],[451,710,5.8],[472,710,5.7],[492,710,5.4],[533,710,5.0],[554,710,5.0],[574,710,4.1],[595,710,4.2],[616,710,4.0],[636,710,4.0],[657,710,3.6],[677,710,3.6],[698,710,3.0],[739,710,2.8],[759,710,2.8],[780,710,2.0],[266,730,6.0],[328,731,5.8],[369,730,5.8],[451,730,5.4],[472,730,5.0],[492,730,5.0],[533,730,4.5],[595,730,4.0],[616,730,3.6],[636,730,3.6],[698,730,2.8],[718,730,2.8],[739,730,2.8],[759,730,2.0],[286,731,7.0],[307,731,6.4],[348,731,6.3],[389,731,5.8],[410,731,5.7],[431,731,5.4],[513,731,5.0],[554,731,4.2],[574,731,4.1],[657,731,3.6],[677,731,3.2],[738,750,2.0],[286,751,6.7],[307,751,6.7],[328,751,6.3],[348,751,6.3],[369,751,6.1],[389,751,5.7],[410,751,5.7],[431,751,5.4],[451,752,5.0],[472,751,5.0],[492,751,5.0],[513,751,5.0],[533,751,4.5],[554,751,4.2],[574,751,4.0],[595,751,4.1],[616,751,3.6],[636,751,3.6],[657,751,3.2],[677,751,3.2],[698,751,2.8],[718,751,2.8],[307,771,5.0],[348,771,5.8],[370,772,5.4],[390,771,5.4],[410,772,5.0],[430,772,5.0],[451,771,5.0],[472,772,4.5],[492,772,4.5],[533,771,4.1],[554,772,4.0],[574,772,3.6],[595,771,4.0],[615,772,3.6],[636,771,3.2],[657,772,3.2],[677,772,2.8],[698,772,2.2],[719,771,2.0],[328,772,6.0],[513,772,4.5],[328,792,4.0],[348,792,5.8],[370,792,5.4],[390,792,5.4],[410,792,5.4],[430,792,5.0],[451,792,5.0],[472,792,5.0],[492,792,5.0],[513,792,4.5],[533,792,4.2],[554,792,4.2],[574,792,4.0],[595,792,4.0],[616,792,3.0],[636,792,3.6],[656,792,2.8],[677,792,2.8],[698,792,2.2],[369,812,4.2],[389,812,5.0],[410,812,5.0],[431,812,5.0],[451,812,4.5],[472,812,4.2],[492,812,4.1],[513,812,4.0],[534,812,3.6],[616,812,2.8],[636,812,2.8],[554,813,4.0],[575,813,3.6],[595,813,3.2],[656,813,2.0],[410,833,3.2],[431,833,4.5],[451,833,5.0],[472,833,4.2],[492,833,4.2],[513,833,4.1],[533,833,4.0],[554,833,3.6],[574,833,3.0],[595,833,3.2],[616,833,2.8],[472,853,2.2],[492,853,2.8],[512,853,2.8],[533,853,2.8],[554,853,2.8],[574,853,2.0]], icoW={amp:.3,t:0};
+let icoInk="#f5f4f0";
+function icoDraw(x,w,h,cy,s,t,amp,grow){x.fillStyle=icoInk;x.beginPath();
+  for(const[px,py,r]of ICO_D){const u=px-512,v=py-512,a=Math.sin(u*.012+v*.006-t*1.8),b=Math.sin(v*.017-u*.004-t*1.15+a),
+    X=w/2+(u*(2-grow)+b*7*amp)*s,Y=cy+(v*(2-grow)+a*16*amp)*s,R=Math.max(.3,r*(1+(a+b)*.4*amp)*s*grow);x.moveTo(X+R,Y);x.arc(X,Y,R,0,7)}x.fill()}
+const icoCalm=matchMedia("(prefers-reduced-motion:reduce)").matches;
+function frameDots(now,dt){
+  const st=S?S.state:"idle",talk=st==="listening"||st==="speaking";
+  // voice level: rises gently and falls more gently, so syllables swell instead of jerking
+  const raw=Math.min(1,(S?S.level:0)*3),was=icoW.lv||0;
+  icoW.lv=lerp(was,raw,ease(dt,raw>was?3.5:1.6));
+  const goal=({idle:.25,listening:.45,thinking:.4,speaking:.5,confirming:.35}[st]||.3)+icoW.lv*.35;
+  icoW.amp=lerp(icoW.amp,goal,ease(dt,2));
+  icoW.spd=lerp(icoW.spd||.6,talk?.45:st==="thinking"?.8:.6,ease(dt,1.5));
+  if(!icoCalm)icoW.t+=dt*icoW.spd;
+  cx2.setTransform(DPR,0,0,DPR,0,0);cx2.clearRect(0,0,W,H);
+  icoDraw(cx2,W,H,(H-90)/2,Math.max(.05,Math.min(W*.8,H-160)/720),icoW.t,icoW.amp,1);
+}
+function setTheme(m){document.documentElement.dataset.theme=m;icoInk=m==="light"?"#14171c":"#f5f4f0";try{localStorage.setItem("theme",m)}catch(e){}}
+{let m="dark";try{m=localStorage.getItem("theme")||m}catch(e){}setTheme(m);
+ const b=document.createElement("button");b.className="railbtn";b.textContent="Theme";
+ b.onclick=()=>setTheme(document.documentElement.dataset.theme==="light"?"dark":"light");document.querySelector(".mark").append(b);
+ const sp=$("boot"),cv=document.createElement("canvas"),word=document.createElement("b");cv.setAttribute("aria-hidden","true");
+ [..."JARVIS"].forEach((ch,i)=>{const e=document.createElement("span");e.textContent=ch;e.style.animationDelay=(900+i*70)+"ms";word.append(e)});
+ sp.replaceChildren(cv,word,Object.assign(document.createElement("small"),{textContent:"Your personal assistant"}),document.createElement("i"));
+ const BOOT_DOTS=[[-0.236,-1.0,0.0209],[-0.173,-1.0,0.0275],[-0.05,-0.998,0.0108],[0.012,-0.999,0.02],[0.072,-1.0,0.0275],[0.134,-1.0,0.0282],[0.257,-0.999,0.006],[-0.11,-0.997,0.0169],[0.197,-0.997,0.0161],[-0.418,-0.937,0.0084],[-0.357,-0.937,0.0161],[-0.296,-0.937,0.0275],[-0.233,-0.937,0.0334],[-0.173,-0.937,0.0255],[-0.11,-0.937,0.0149],[-0.049,-0.937,0.0149],[0.012,-0.937,0.0294],[0.073,-0.937,0.0317],[0.134,-0.937,0.0253],[0.197,-0.937,0.0169],[0.257,-0.937,0.0119],[0.318,-0.937,0.0149],[0.379,-0.937,0.0108],[-0.54,-0.878,0.0067],[-0.481,-0.878,0.0108],[-0.418,-0.876,0.0149],[-0.357,-0.878,0.0255],[-0.296,-0.878,0.034],[-0.233,-0.878,0.0307],[-0.172,-0.876,0.0169],[-0.11,-0.876,0.0108],[-0.051,-0.878,0.0227],[0.074,-0.877,0.0267],[0.196,-0.876,0.0108],[0.257,-0.878,0.0169],[0.319,-0.878,0.0239],[0.381,-0.878,0.0239],[0.442,-0.878,0.0217],[0.503,-0.876,0.0108],[0.012,-0.875,0.0323],[0.134,-0.875,0.0169],[-0.603,-0.813,0.0084],[-0.542,-0.815,0.0149],[-0.481,-0.815,0.0189],[-0.418,-0.815,0.0275],[-0.355,-0.815,0.0348],[-0.296,-0.815,0.0323],[-0.233,-0.815,0.0215],[-0.173,-0.815,0.0119],[-0.11,-0.815,0.0182],[-0.051,-0.815,0.0317],[0.012,-0.815,0.0322],[0.075,-0.815,0.02],[0.134,-0.815,0.0119],[0.197,-0.815,0.0169],[0.257,-0.815,0.0253],[0.319,-0.815,0.0267],[0.382,-0.815,0.0239],[0.442,-0.815,0.0227],[0.503,-0.815,0.02],[0.564,-0.815,0.0174],[0.627,-0.815,0.0042],[-0.663,-0.755,0.0161],[-0.603,-0.754,0.0227],[-0.54,-0.755,0.0253],[-0.481,-0.755,0.0317],[-0.418,-0.754,0.034],[-0.355,-0.754,0.0312],[-0.296,-0.755,0.0227],[-0.234,-0.753,0.0108],[-0.172,-0.754,0.0149],[-0.11,-0.755,0.0267],[0.012,-0.754,0.0233],[0.074,-0.753,0.0119],[0.196,-0.754,0.0241],[0.257,-0.755,0.0267],[0.319,-0.754,0.0233],[0.379,-0.754,0.02],[0.442,-0.755,0.0191],[0.501,-0.755,0.0191],[0.564,-0.755,0.0189],[0.627,-0.755,0.0179],[0.687,-0.755,0.0042],[-0.049,-0.752,0.0317],[0.134,-0.752,0.0149],[0.748,-0.694,0.0042],[-0.725,-0.693,0.0215],[-0.663,-0.693,0.0323],[-0.603,-0.693,0.0348],[-0.54,-0.693,0.034],[-0.481,-0.693,0.033],[-0.418,-0.693,0.0275],[-0.358,-0.693,0.0189],[-0.296,-0.693,0.0133],[-0.234,-0.693,0.0149],[-0.173,-0.693,0.0246],[-0.11,-0.693,0.0334],[-0.049,-0.693,0.0267],[0.012,-0.693,0.0149],[0.073,-0.693,0.0119],[0.134,-0.693,0.0215],[0.196,-0.693,0.0275],[0.257,-0.693,0.0253],[0.318,-0.693,0.0189],[0.379,-0.693,0.0152],[0.442,-0.693,0.0191],[0.503,-0.693,0.0189],[0.564,-0.693,0.0189],[0.624,-0.693,0.0169],[0.687,-0.693,0.0169],[-0.788,-0.631,0.0209],[-0.725,-0.631,0.0317],[-0.666,-0.633,0.0282],[-0.603,-0.631,0.0257],[-0.54,-0.631,0.0239],[-0.481,-0.631,0.0169],[-0.418,-0.631,0.0119],[-0.358,-0.631,0.0119],[-0.296,-0.631,0.0161],[-0.233,-0.633,0.0253],[-0.173,-0.633,0.0334],[-0.11,-0.631,0.0294],[0.075,-0.633,0.0191],[0.134,-0.633,0.0294],[0.196,-0.631,0.0253],[0.257,-0.633,0.0189],[0.38,-0.631,0.0174],[0.442,-0.631,0.0189],[0.501,-0.631,0.0182],[0.564,-0.631,0.0174],[0.626,-0.631,0.0169],[0.687,-0.631,0.0161],[0.748,-0.631,0.0149],[-0.051,-0.63,0.0174],[0.012,-0.63,0.0119],[0.072,-0.63,0.0191],[0.318,-0.63,0.0127],[-0.848,-0.57,0.006],[-0.788,-0.57,0.0149],[-0.725,-0.57,0.0133],[-0.664,-0.57,0.0108],[-0.603,-0.57,0.0119],[-0.543,-0.57,0.0119],[-0.481,-0.57,0.0149],[-0.418,-0.57,0.0182],[-0.358,-0.57,0.0233],[-0.296,-0.57,0.0304],[-0.233,-0.57,0.0334],[-0.173,-0.57,0.0294],[-0.11,-0.57,0.0174],[-0.049,-0.57,0.0108],[0.012,-0.57,0.02],[0.075,-0.57,0.0269],[0.134,-0.57,0.0275],[0.196,-0.57,0.0189],[0.257,-0.57,0.0123],[0.319,-0.57,0.0169],[0.379,-0.57,0.02],[0.442,-0.57,0.0189],[0.501,-0.57,0.0182],[0.564,-0.57,0.0179],[0.625,-0.57,0.0161],[0.687,-0.57,0.0169],[0.748,-0.57,0.0149],[0.809,-0.57,0.0149],[-0.849,-0.509,0.0108],[-0.788,-0.509,0.0149],[-0.666,-0.51,0.0215],[-0.603,-0.51,0.0241],[-0.542,-0.51,0.0241],[-0.481,-0.51,0.0282],[-0.356,-0.509,0.0323],[-0.296,-0.51,0.0322],[-0.233,-0.509,0.0241],[-0.173,-0.51,0.0161],[-0.11,-0.509,0.0119],[-0.051,-0.51,0.02],[0.012,-0.51,0.0283],[0.134,-0.51,0.0209],[0.195,-0.509,0.0119],[0.257,-0.51,0.0169],[0.318,-0.509,0.02],[0.379,-0.51,0.02],[0.442,-0.51,0.0179],[0.502,-0.509,0.0169],[0.564,-0.51,0.0169],[0.624,-0.51,0.0161],[0.687,-0.51,0.0161],[0.748,-0.509,0.0149],[0.809,-0.51,0.0149],[-0.725,-0.507,0.0174],[-0.418,-0.507,0.0322],[0.072,-0.507,0.0275],[0.872,-0.507,0.0067],[-0.91,-0.446,0.0084],[-0.851,-0.448,0.0215],[-0.788,-0.448,0.0299],[-0.725,-0.448,0.0338],[-0.664,-0.448,0.0334],[-0.603,-0.448,0.0338],[-0.54,-0.448,0.0334],[-0.481,-0.448,0.0323],[-0.418,-0.448,0.0294],[-0.357,-0.448,0.0239],[-0.296,-0.448,0.0182],[-0.233,-0.448,0.0123],[-0.173,-0.448,0.0149],[-0.11,-0.448,0.0211],[-0.051,-0.448,0.0299],[0.012,-0.448,0.0299],[0.072,-0.448,0.0209],[0.134,-0.448,0.0133],[0.197,-0.448,0.0174],[0.257,-0.448,0.0211],[0.318,-0.448,0.02],[0.379,-0.448,0.0189],[0.442,-0.448,0.0189],[0.501,-0.448,0.0174],[0.564,-0.448,0.0174],[0.625,-0.448,0.0161],[0.687,-0.448,0.0161],[0.748,-0.448,0.0149],[0.809,-0.448,0.0149],[0.871,-0.447,0.0123],[-0.788,-0.387,0.0317],[0.748,-0.386,0.0133],[-0.91,-0.385,0.0215],[-0.848,-0.385,0.0334],[-0.725,-0.385,0.0267],[-0.664,-0.385,0.0209],[-0.603,-0.385,0.0191],[-0.542,-0.385,0.0149],[-0.481,-0.385,0.0123],[-0.418,-0.385,0.0119],[-0.358,-0.385,0.0119],[-0.296,-0.385,0.0149],[-0.233,-0.385,0.0191],[-0.173,-0.385,0.0253],[-0.11,-0.385,0.0299],[-0.051,-0.385,0.0275],[0.012,-0.385,0.0209],[0.072,-0.385,0.0123],[0.134,-0.385,0.0169],[0.197,-0.385,0.0209],[0.257,-0.385,0.02],[0.316,-0.385,0.0189],[0.381,-0.385,0.0174],[0.442,-0.385,0.0174],[0.501,-0.385,0.0169],[0.564,-0.385,0.0161],[0.624,-0.385,0.0152],[0.687,-0.385,0.0161],[0.809,-0.385,0.0149],[0.87,-0.385,0.0123],[0.93,-0.385,0.0084],[-0.91,-0.325,0.033],[-0.851,-0.325,0.0317],[-0.788,-0.325,0.0191],[-0.725,-0.325,0.0149],[-0.665,-0.324,0.0108],[-0.603,-0.324,0.0133],[-0.542,-0.324,0.0149],[-0.481,-0.325,0.02],[-0.418,-0.325,0.0227],[-0.358,-0.325,0.0239],[-0.296,-0.325,0.0282],[-0.233,-0.325,0.0307],[-0.173,-0.325,0.0304],[-0.11,-0.325,0.0255],[-0.051,-0.325,0.0189],[0.012,-0.325,0.0123],[0.073,-0.325,0.0169],[0.134,-0.325,0.0227],[0.197,-0.325,0.0211],[0.257,-0.325,0.02],[0.319,-0.325,0.0179],[0.379,-0.325,0.0174],[0.442,-0.325,0.0174],[0.503,-0.325,0.0161],[0.564,-0.325,0.0161],[0.625,-0.325,0.0149],[0.687,-0.325,0.0149],[0.746,-0.325,0.0133],[0.809,-0.325,0.0127],[0.872,-0.325,0.0123],[0.931,-0.325,0.0108],[0.073,-0.264,0.0211],[0.196,-0.264,0.0189],[0.442,-0.264,0.0169],[0.501,-0.264,0.0161],[0.624,-0.264,0.0149],[0.687,-0.264,0.0149],[0.748,-0.265,0.0127],[0.931,-0.264,0.0108],[-0.972,-0.263,0.0174],[-0.91,-0.263,0.0304],[-0.848,-0.263,0.0174],[-0.788,-0.263,0.0119],[-0.725,-0.263,0.0174],[-0.664,-0.263,0.0233],[-0.603,-0.263,0.0283],[-0.54,-0.263,0.0317],[-0.481,-0.263,0.0334],[-0.418,-0.263,0.0322],[-0.355,-0.263,0.0307],[-0.296,-0.263,0.0294],[-0.233,-0.263,0.0246],[-0.173,-0.263,0.0189],[-0.11,-0.263,0.0149],[-0.051,-0.263,0.0149],[0.012,-0.263,0.02],[0.134,-0.263,0.0227],[0.257,-0.263,0.0189],[0.319,-0.263,0.0182],[0.379,-0.263,0.0169],[0.564,-0.263,0.0161],[0.809,-0.263,0.0133],[0.87,-0.263,0.0119],[0.99,-0.263,0.0042],[-0.97,-0.203,0.0227],[-0.91,-0.203,0.0152],[-0.849,-0.201,0.0108],[-0.788,-0.203,0.0227],[-0.725,-0.203,0.0299],[-0.664,-0.203,0.0317],[-0.603,-0.203,0.0307],[-0.541,-0.202,0.0253],[-0.481,-0.201,0.0215],[-0.418,-0.203,0.02],[-0.357,-0.201,0.0149],[-0.296,-0.201,0.0133],[-0.173,-0.201,0.0133],[-0.11,-0.203,0.0182],[-0.049,-0.201,0.0209],[0.012,-0.203,0.0227],[0.072,-0.203,0.0211],[0.134,-0.201,0.02],[0.197,-0.203,0.0189],[0.257,-0.203,0.0179],[0.319,-0.203,0.0174],[0.381,-0.201,0.0161],[0.442,-0.203,0.0161],[0.502,-0.202,0.0149],[0.564,-0.201,0.0149],[0.624,-0.203,0.0133],[0.687,-0.203,0.0149],[0.748,-0.201,0.0123],[0.809,-0.203,0.0123],[0.869,-0.203,0.0119],[0.931,-0.201,0.0108],[0.991,-0.203,0.0084],[-0.233,-0.2,0.0123],[0.992,-0.141,0.0084],[-0.972,-0.14,0.0149],[-0.91,-0.14,0.0149],[-0.848,-0.14,0.0239],[-0.788,-0.14,0.0317],[-0.725,-0.14,0.0317],[-0.664,-0.14,0.0239],[-0.603,-0.14,0.0189],[-0.54,-0.14,0.0149],[-0.481,-0.14,0.0133],[-0.418,-0.14,0.0149],[-0.357,-0.14,0.0149],[-0.296,-0.14,0.0209],[-0.233,-0.14,0.0233],[-0.173,-0.14,0.0233],[-0.11,-0.14,0.0241],[-0.051,-0.14,0.0227],[0.012,-0.14,0.0227],[0.073,-0.14,0.02],[0.134,-0.14,0.02],[0.196,-0.14,0.0174],[0.257,-0.14,0.0179],[0.319,-0.14,0.0169],[0.379,-0.14,0.0169],[0.442,-0.14,0.0161],[0.501,-0.14,0.0149],[0.564,-0.14,0.0149],[0.625,-0.14,0.0133],[0.687,-0.14,0.0133],[0.748,-0.14,0.0119],[0.809,-0.14,0.0127],[0.87,-0.14,0.0108],[0.931,-0.14,0.0108],[-0.973,-0.081,0.0119],[-0.91,-0.081,0.0239],[-0.848,-0.081,0.0322],[-0.788,-0.081,0.0282],[-0.664,-0.079,0.0119],[-0.603,-0.079,0.0123],[-0.542,-0.079,0.0169],[-0.481,-0.079,0.0227],[-0.418,-0.081,0.0246],[-0.357,-0.081,0.0241],[-0.296,-0.081,0.0253],[-0.233,-0.081,0.0246],[-0.173,-0.081,0.0233],[-0.11,-0.081,0.0227],[-0.049,-0.081,0.0209],[0.012,-0.081,0.02],[0.072,-0.081,0.02],[0.134,-0.081,0.0189],[0.197,-0.081,0.0189],[0.257,-0.081,0.0174],[0.318,-0.081,0.0169],[0.379,-0.081,0.0161],[0.442,-0.081,0.0161],[0.503,-0.081,0.0149],[0.564,-0.081,0.0149],[0.625,-0.081,0.0133],[0.687,-0.081,0.0133],[0.748,-0.081,0.0119],[0.809,-0.081,0.0119],[0.87,-0.081,0.0108],[0.931,-0.081,0.0094],[0.991,-0.081,0.009],[-0.725,-0.078,0.02],[-0.602,-0.019,0.0227],[-0.481,-0.019,0.0253],[-0.355,-0.021,0.0233],[-0.296,-0.019,0.0233],[-0.051,-0.019,0.0189],[-0.973,-0.018,0.0191],[-0.91,-0.018,0.0323],[-0.848,-0.018,0.0299],[-0.788,-0.018,0.0189],[-0.727,-0.018,0.0108],[-0.666,-0.018,0.0149],[-0.543,-0.018,0.0253],[-0.418,-0.018,0.0246],[-0.358,-0.018,0.0233],[-0.233,-0.018,0.0227],[-0.173,-0.018,0.0215],[-0.11,-0.018,0.02],[0.012,-0.018,0.02],[0.072,-0.018,0.0189],[0.134,-0.018,0.0182],[0.197,-0.018,0.0169],[0.257,-0.018,0.0174],[0.319,-0.018,0.0161],[0.379,-0.018,0.0161],[0.442,-0.018,0.0149],[0.501,-0.018,0.0149],[0.564,-0.018,0.0149],[0.624,-0.018,0.0123],[0.687,-0.018,0.0133],[0.748,-0.018,0.0108],[0.809,-0.018,0.0119],[0.869,-0.018,0.0108],[0.931,-0.018,0.0094],[0.991,-0.018,0.0084],[-0.973,0.042,0.0283],[-0.91,0.042,0.0317],[-0.848,0.042,0.02],[-0.787,0.043,0.0108],[-0.725,0.043,0.0169],[-0.665,0.043,0.0253],[-0.603,0.042,0.027],[-0.542,0.042,0.0253],[-0.481,0.042,0.0253],[-0.418,0.042,0.0241],[-0.356,0.043,0.0227],[-0.296,0.042,0.0227],[-0.233,0.042,0.0217],[-0.173,0.042,0.0209],[-0.11,0.042,0.02],[-0.051,0.042,0.0189],[0.012,0.042,0.0189],[0.072,0.042,0.0174],[0.134,0.042,0.0174],[0.197,0.042,0.0169],[0.257,0.042,0.0161],[0.318,0.042,0.0149],[0.379,0.042,0.0152],[0.442,0.042,0.0149],[0.501,0.042,0.0133],[0.564,0.042,0.0123],[0.625,0.042,0.0119],[0.686,0.043,0.0108],[0.746,0.042,0.0108],[0.809,0.042,0.0108],[0.869,0.042,0.0094],[0.931,0.043,0.0084],[0.991,0.043,0.0084],[-0.355,0.101,0.0215],[-0.97,0.104,0.0282],[-0.91,0.104,0.0215],[-0.849,0.104,0.0108],[-0.788,0.104,0.0179],[-0.725,0.104,0.0267],[-0.666,0.104,0.0267],[-0.603,0.104,0.0253],[-0.54,0.104,0.0239],[-0.481,0.104,0.0233],[-0.418,0.104,0.0233],[-0.358,0.104,0.0215],[-0.296,0.104,0.0215],[-0.233,0.104,0.0211],[-0.173,0.104,0.0209],[-0.11,0.104,0.0191],[-0.051,0.104,0.0189],[0.012,0.104,0.0189],[0.072,0.104,0.0169],[0.134,0.104,0.0179],[0.197,0.104,0.0169],[0.257,0.104,0.0169],[0.318,0.104,0.0149],[0.379,0.104,0.0152],[0.442,0.104,0.0149],[0.501,0.104,0.0149],[0.564,0.104,0.0127],[0.625,0.104,0.0119],[0.687,0.104,0.0119],[0.746,0.104,0.0108],[0.809,0.104,0.0094],[0.869,0.104,0.009],[0.93,0.104,0.0084],[0.991,0.104,0.0084],[-0.972,0.164,0.0189],[-0.91,0.164,0.0133],[-0.848,0.164,0.0149],[-0.788,0.164,0.0267],[-0.727,0.164,0.0267],[-0.666,0.164,0.0255],[-0.603,0.164,0.0253],[-0.54,0.164,0.0233],[-0.481,0.164,0.0227],[-0.418,0.164,0.0227],[-0.357,0.164,0.0211],[-0.296,0.164,0.0211],[-0.233,0.164,0.02],[-0.173,0.164,0.02],[-0.11,0.164,0.0189],[-0.051,0.164,0.0179],[0.012,0.164,0.0174],[0.072,0.166,0.0161],[0.134,0.164,0.0161],[0.196,0.166,0.0149],[0.257,0.166,0.0149],[0.318,0.164,0.0149],[0.379,0.164,0.0149],[0.442,0.164,0.0127],[0.501,0.164,0.0123],[0.564,0.164,0.0119],[0.624,0.164,0.0108],[0.687,0.166,0.0108],[0.746,0.164,0.0094],[0.809,0.164,0.0094],[0.869,0.166,0.0084],[0.931,0.164,0.0084],[0.99,0.164,0.0067],[-0.973,0.227,0.0127],[-0.91,0.227,0.0127],[-0.848,0.227,0.0239],[-0.788,0.227,0.0275],[-0.725,0.227,0.0267],[-0.666,0.227,0.0241],[-0.603,0.227,0.0241],[-0.54,0.227,0.0233],[-0.481,0.227,0.0215],[-0.418,0.227,0.0217],[-0.357,0.227,0.0211],[-0.296,0.227,0.0209],[-0.233,0.227,0.02],[-0.173,0.227,0.0189],[-0.11,0.227,0.0182],[-0.051,0.227,0.0174],[0.012,0.227,0.0174],[0.072,0.227,0.0169],[0.134,0.227,0.0169],[0.196,0.227,0.0149],[0.257,0.227,0.0152],[0.319,0.227,0.0149],[0.379,0.227,0.0149],[0.442,0.227,0.0133],[0.501,0.227,0.0127],[0.564,0.227,0.0119],[0.625,0.227,0.0108],[0.687,0.227,0.0108],[0.746,0.227,0.009],[0.809,0.227,0.0094],[0.87,0.227,0.0084],[0.931,0.227,0.0084],[0.99,0.227,0.0067],[-0.973,0.287,0.0042],[-0.911,0.289,0.0149],[-0.85,0.288,0.0267],[-0.788,0.287,0.0267],[-0.725,0.287,0.0253],[-0.665,0.289,0.0233],[-0.603,0.288,0.0227],[-0.48,0.289,0.0211],[-0.418,0.288,0.0209],[-0.355,0.287,0.02],[-0.296,0.287,0.0191],[-0.234,0.289,0.0189],[-0.173,0.287,0.0182],[-0.11,0.288,0.0169],[-0.051,0.288,0.0169],[0.012,0.288,0.0161],[0.072,0.287,0.0152],[0.134,0.288,0.0149],[0.196,0.287,0.0149],[0.257,0.287,0.0149],[0.318,0.287,0.0127],[0.379,0.287,0.0133],[0.442,0.288,0.0119],[0.501,0.287,0.0119],[0.564,0.287,0.0108],[0.624,0.287,0.0108],[0.687,0.287,0.0108],[0.746,0.288,0.0084],[0.807,0.287,0.0084],[0.869,0.287,0.0084],[0.931,0.287,0.0067],[-0.54,0.29,0.0227],[-0.358,0.29,0.02],[-0.91,0.349,0.0191],[-0.851,0.349,0.0275],[-0.788,0.349,0.0257],[-0.725,0.349,0.0233],[-0.664,0.349,0.0227],[-0.603,0.349,0.0227],[-0.54,0.349,0.0215],[-0.481,0.349,0.0209],[-0.418,0.349,0.0211],[-0.358,0.349,0.02],[-0.296,0.349,0.0189],[-0.233,0.349,0.0189],[-0.173,0.349,0.0182],[-0.11,0.349,0.0174],[-0.051,0.349,0.0169],[0.012,0.349,0.0169],[0.072,0.349,0.0161],[0.134,0.349,0.0149],[0.194,0.349,0.0149],[0.257,0.349,0.0149],[0.319,0.349,0.0133],[0.379,0.349,0.0127],[0.442,0.349,0.0123],[0.501,0.349,0.0119],[0.564,0.349,0.0108],[0.624,0.349,0.0108],[0.687,0.349,0.0108],[0.746,0.349,0.009],[0.809,0.349,0.009],[0.869,0.349,0.0084],[0.931,0.349,0.0084],[-0.851,0.409,0.0255],[-0.788,0.41,0.0241],[-0.725,0.41,0.0233],[-0.666,0.409,0.0227],[-0.603,0.41,0.0211],[-0.542,0.41,0.0211],[-0.481,0.409,0.0209],[-0.418,0.41,0.02],[-0.358,0.409,0.02],[-0.296,0.409,0.0189],[-0.233,0.41,0.0189],[-0.173,0.41,0.0174],[-0.11,0.41,0.0174],[-0.051,0.41,0.0169],[0.073,0.41,0.0149],[0.134,0.41,0.0149],[0.257,0.41,0.0127],[0.442,0.41,0.0119],[0.501,0.41,0.0108],[0.564,0.41,0.0094],[0.624,0.41,0.0094],[0.687,0.41,0.009],[0.746,0.41,0.0084],[0.809,0.41,0.0084],[0.869,0.41,0.0067],[0.93,0.41,0.006],[-0.91,0.412,0.0133],[0.012,0.412,0.0161],[0.197,0.412,0.0133],[0.318,0.412,0.0123],[0.379,0.412,0.0123],[-0.849,0.472,0.0227],[-0.788,0.472,0.0239],[-0.725,0.472,0.0239],[-0.663,0.472,0.0217],[-0.603,0.472,0.0215],[-0.542,0.472,0.0209],[-0.481,0.472,0.0209],[-0.418,0.472,0.0209],[-0.357,0.472,0.0189],[-0.296,0.472,0.0189],[-0.234,0.472,0.0174],[-0.173,0.472,0.0182],[-0.11,0.472,0.0174],[-0.051,0.472,0.0169],[0.012,0.472,0.0169],[0.073,0.472,0.0149],[0.134,0.472,0.0149],[0.196,0.472,0.0133],[0.257,0.472,0.0133],[0.318,0.472,0.0119],[0.379,0.472,0.0123],[0.442,0.472,0.0119],[0.501,0.472,0.0108],[0.564,0.472,0.0108],[0.624,0.472,0.0094],[0.687,0.472,0.009],[0.746,0.472,0.0084],[0.809,0.472,0.0084],[0.869,0.472,0.0084],[-0.664,0.533,0.0211],[-0.603,0.533,0.0209],[-0.481,0.533,0.0191],[-0.418,0.533,0.0189],[-0.296,0.533,0.0169],[-0.233,0.533,0.0169],[0.625,0.533,0.0084],[0.746,0.533,0.0067],[0.809,0.531,0.0067],[-0.848,0.534,0.009],[-0.788,0.534,0.0233],[-0.725,0.534,0.0227],[-0.54,0.534,0.02],[-0.355,0.534,0.0182],[-0.173,0.534,0.0169],[-0.11,0.534,0.0161],[-0.051,0.534,0.0161],[0.012,0.534,0.0161],[0.072,0.534,0.0149],[0.134,0.534,0.0149],[0.194,0.534,0.0127],[0.257,0.534,0.0133],[0.319,0.534,0.0119],[0.379,0.534,0.0119],[0.442,0.534,0.0119],[0.501,0.534,0.0108],[0.564,0.534,0.009],[0.687,0.534,0.0084],[-0.788,0.593,0.0169],[0.012,0.593,0.0149],[0.625,0.593,0.0084],[-0.727,0.594,0.0227],[-0.663,0.594,0.0211],[-0.603,0.594,0.0211],[-0.54,0.594,0.0209],[-0.481,0.594,0.02],[-0.418,0.594,0.02],[-0.358,0.594,0.0189],[-0.296,0.594,0.0182],[-0.233,0.594,0.0174],[-0.173,0.594,0.0174],[-0.11,0.594,0.0169],[-0.051,0.594,0.0161],[0.072,0.594,0.0149],[0.134,0.594,0.0149],[0.196,0.594,0.0123],[0.257,0.594,0.0127],[0.318,0.594,0.0119],[0.379,0.594,0.0119],[0.442,0.594,0.0108],[0.501,0.594,0.0108],[0.564,0.594,0.009],[0.687,0.594,0.0084],[0.746,0.594,0.0084],[0.807,0.594,0.006],[-0.785,0.654,0.0042],[-0.725,0.655,0.0179],[-0.541,0.656,0.0182],[-0.418,0.655,0.0174],[-0.173,0.655,0.0161],[-0.112,0.655,0.0149],[-0.051,0.655,0.0149],[0.072,0.655,0.0133],[0.257,0.655,0.0119],[0.318,0.655,0.0108],[0.379,0.655,0.0108],[0.564,0.655,0.0084],[0.624,0.654,0.0084],[0.687,0.654,0.0084],[0.746,0.655,0.006],[-0.666,0.657,0.0209],[-0.603,0.657,0.0191],[-0.481,0.657,0.0189],[-0.358,0.657,0.0174],[-0.296,0.657,0.0169],[-0.233,0.657,0.0161],[0.012,0.657,0.0149],[0.134,0.657,0.0127],[0.194,0.657,0.0123],[0.442,0.657,0.0108],[0.501,0.657,0.0094],[0.685,0.715,0.006],[-0.725,0.716,0.0042],[-0.666,0.716,0.02],[-0.603,0.716,0.02],[-0.54,0.716,0.0189],[-0.481,0.716,0.0189],[-0.418,0.716,0.0182],[-0.358,0.716,0.0169],[-0.296,0.716,0.0169],[-0.233,0.716,0.0161],[-0.173,0.718,0.0149],[-0.11,0.716,0.0149],[-0.051,0.716,0.0149],[0.012,0.716,0.0149],[0.072,0.716,0.0133],[0.134,0.716,0.0127],[0.196,0.716,0.0119],[0.257,0.716,0.0123],[0.318,0.716,0.0108],[0.379,0.716,0.0108],[0.442,0.716,0.0094],[0.501,0.716,0.0094],[0.564,0.716,0.0084],[0.624,0.716,0.0084],[-0.603,0.776,0.0149],[-0.481,0.776,0.0174],[-0.416,0.778,0.0161],[-0.357,0.776,0.0161],[-0.294,0.778,0.0149],[-0.234,0.778,0.0149],[-0.172,0.777,0.0149],[-0.11,0.778,0.0133],[-0.051,0.778,0.0133],[0.072,0.776,0.0123],[0.134,0.778,0.0119],[0.196,0.778,0.0108],[0.257,0.776,0.0119],[0.316,0.778,0.0108],[0.379,0.776,0.0094],[0.442,0.778,0.0094],[0.501,0.778,0.0084],[0.563,0.778,0.0067],[0.626,0.777,0.006],[-0.54,0.779,0.0179],[0.012,0.779,0.0133],[-0.542,0.839,0.0119],[-0.481,0.839,0.0174],[-0.416,0.839,0.0161],[-0.357,0.839,0.0161],[-0.296,0.839,0.0161],[-0.234,0.839,0.0149],[-0.173,0.839,0.0149],[-0.11,0.839,0.0149],[-0.051,0.839,0.0149],[0.012,0.839,0.0133],[0.072,0.839,0.0127],[0.134,0.839,0.0127],[0.194,0.839,0.0119],[0.257,0.839,0.0119],[0.318,0.839,0.009],[0.379,0.839,0.0108],[0.44,0.839,0.0084],[0.501,0.839,0.0084],[0.564,0.839,0.0067],[-0.418,0.899,0.0127],[-0.358,0.9,0.0149],[-0.296,0.9,0.0149],[-0.233,0.9,0.0149],[-0.173,0.899,0.0133],[-0.11,0.899,0.0127],[-0.051,0.9,0.0123],[0.012,0.9,0.0119],[0.073,0.9,0.0108],[0.318,0.9,0.0084],[0.379,0.9,0.0084],[-0.478,0.901,0.0042],[0.134,0.901,0.0119],[0.197,0.901,0.0108],[0.257,0.901,0.0094],[0.44,0.901,0.006],[0.501,0.901,0.0042],[-0.296,0.961,0.0094],[-0.233,0.961,0.0133],[-0.173,0.961,0.0149],[-0.11,0.961,0.0127],[-0.051,0.961,0.0127],[0.012,0.961,0.0123],[0.072,0.961,0.0119],[0.134,0.961,0.0108],[0.196,0.961,0.009],[0.257,0.961,0.0094],[0.319,0.961,0.0084],[-0.11,1.021,0.0067],[-0.051,1.021,0.0084],[0.01,1.021,0.0084],[0.072,1.021,0.0084],[0.134,1.021,0.0084],[0.194,1.021,0.006]];
+ let t0=0;const draw=t=>{if(sp.classList.contains("done"))return;if(introAt&&!t0)t0=t;
+  const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==Math.round(w*d)){cv.width=w*d;cv.height=h*d}
+  const g=cv.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);const R=w*.34,el=t0?t-t0:0;g.fillStyle=icoInk;g.beginPath();
+  BOOT_DOTS.forEach(([u,v,z],i)=>{const k=Math.min(1,Math.max(0,(el-(i%97)*5)/1000)),e=1-Math.pow(1-k,4),a=i*2.4,f=(1-e)*w*.5,
+   wv=Math.sin(u*2.6+v*1.8-el/320),x=w/2+u*R+Math.cos(a)*f,y=w/2+v*R+Math.sin(a)*f+wv*R*.03*e,r=Math.max(.3,z*R*(1+wv*.2))*e;g.moveTo(x+r,y);g.arc(x,y,r,0,7)});
+  g.fill();requestAnimationFrame(draw)};requestAnimationFrame(draw)}
+/* the intro starts only once the window is really on screen */
+var introAt=0;
+function startIntro(){if(introAt)return;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(introAt)return;introAt=performance.now();$("boot").classList.add("go");const end=()=>S?$("boot").classList.add("done"):setTimeout(end,100);setTimeout(end,4200)}))}
+startIntro();                   // play at once, while the rest of JARVIS loads
 function loop(now) {
   requestAnimationFrame(loop);                                         // schedule first: nothing below can end the loop
+  if (!$("boot").classList.contains("done")) return;                   // keep the intro smooth
   if (document.body.classList.contains("cam-open")) return;            // camera view: the dashboard is hidden, draw none of it
   if (last === null) last = now;
   if (now - last < frameGap() - 2) return;                             // frame pacing: do not redraw faster than needed
   const dt = clamp((now - last) / 1000, .001, .08); last = now;        // the first frame's clock can run slightly backwards
   const t0 = performance.now();
-  safely(frameGlobe, now, dt);
+  safely(frameDots, now, dt);
   if (now - lastWave > 40) { lastWave = now; safely(frameWave, now, Math.min(.1, dt * 2)); }
   const sig = S ? S.cpu_hist.length + ":" + S.cpu_hist[S.cpu_hist.length - 1] : "";
   if (sig !== lastSparkSig) { lastSparkSig = sig; safely(frameSpark); }
@@ -727,11 +1026,11 @@ $("vcRecord").onclick = () => api("/api/voice/record", {}); $("vcCancel").onclic
 $("vcClear").onclick = () => { if (confirm("Delete your saved voiceprint?")) api("/api/voice/clear", {}); };
 $("vcLock").onclick = () => api("/api/voice/lock", { on: !(S && S.voice.active) });
 $("ttsTest").onclick = () => api("/api/tts_test", {});
-$("helpClose").onclick = () => { $("helpModal").classList.remove("open"); syncModal(); }; $("helpBtn").onclick = () => { $("helpModal").classList.toggle("open"); syncModal(); };
+$("helpClose").onclick = () => { $("helpModal").classList.remove("open"); syncModal(); }; $("helpBtn").onclick = () => openHelp();
 $("aiClose").onclick = closeAi; $("aiModal").addEventListener("mousedown", (e) => { if (e.target.id === "aiModal") closeAi(); });
 $("akSave").onclick = async () => {
   const key = $("akKey").value.trim(); if (!key) return note("Paste a key first.", "err");
-  const slot = $("akSlot").value; const r = await api("/api/key", { provider: $("akProv").value, slot: slot === "" ? null : slot === "new" ? "new" : Number(slot), key }).catch(() => null);
+  const slot = $("akSlot").value; const r = await api("/api/key", { provider: $("akProv").value.trim(), url: $("akUrl").value.trim(), model: $("akModel").value.trim(), slot: slot === "" ? null : slot === "new" ? "new" : Number(slot), key }).catch(() => null);
   if (r) { note(r.message, r.ok ? "ok" : "err"); if (r.ok) $("akKey").value = ""; } else note("That didn't work.", "err");
 };
 const KEYS = {
@@ -743,8 +1042,158 @@ addEventListener("keydown", (e) => {
   const map = { F1: "mic", F2: "stop", F3: "capsule", F4: "ai", F5: "clear", F6: "voice", F7: "camera", F10: "quit" };
   if (map[e.key]) { e.preventDefault(); KEYS[map[e.key]](); }
   else if (e.key === "Escape") { closeAi(); closeVoice(); closeCamera(); $("helpModal").classList.remove("open"); syncModal(); }
-  else if (e.key === "?") { $("helpModal").classList.toggle("open"); syncModal(); }
+  else if (e.key === "?" && document.activeElement !== $("cmd")) openHelp();
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && document.activeElement === document.body) $("cmd").focus();
 });
 
 poll(); requestAnimationFrame(loop);
+
+/* dot-matrix theme: same dots as the app icon */
+const DOTS=[[-0.236,-1.0,0.0209],[-0.173,-1.0,0.0275],[-0.05,-0.998,0.0108],[0.012,-0.999,0.02],[0.072,-1.0,0.0275],[0.134,-1.0,0.0282],[0.257,-0.999,0.006],[-0.11,-0.997,0.0169],[0.197,-0.997,0.0161],[-0.418,-0.937,0.0084],[-0.357,-0.937,0.0161],[-0.296,-0.937,0.0275],[-0.233,-0.937,0.0334],[-0.173,-0.937,0.0255],[-0.11,-0.937,0.0149],[-0.049,-0.937,0.0149],[0.012,-0.937,0.0294],[0.073,-0.937,0.0317],[0.134,-0.937,0.0253],[0.197,-0.937,0.0169],[0.257,-0.937,0.0119],[0.318,-0.937,0.0149],[0.379,-0.937,0.0108],[-0.54,-0.878,0.0067],[-0.481,-0.878,0.0108],[-0.418,-0.876,0.0149],[-0.357,-0.878,0.0255],[-0.296,-0.878,0.034],[-0.233,-0.878,0.0307],[-0.172,-0.876,0.0169],[-0.11,-0.876,0.0108],[-0.051,-0.878,0.0227],[0.074,-0.877,0.0267],[0.196,-0.876,0.0108],[0.257,-0.878,0.0169],[0.319,-0.878,0.0239],[0.381,-0.878,0.0239],[0.442,-0.878,0.0217],[0.503,-0.876,0.0108],[0.012,-0.875,0.0323],[0.134,-0.875,0.0169],[-0.603,-0.813,0.0084],[-0.542,-0.815,0.0149],[-0.481,-0.815,0.0189],[-0.418,-0.815,0.0275],[-0.355,-0.815,0.0348],[-0.296,-0.815,0.0323],[-0.233,-0.815,0.0215],[-0.173,-0.815,0.0119],[-0.11,-0.815,0.0182],[-0.051,-0.815,0.0317],[0.012,-0.815,0.0322],[0.075,-0.815,0.02],[0.134,-0.815,0.0119],[0.197,-0.815,0.0169],[0.257,-0.815,0.0253],[0.319,-0.815,0.0267],[0.382,-0.815,0.0239],[0.442,-0.815,0.0227],[0.503,-0.815,0.02],[0.564,-0.815,0.0174],[0.627,-0.815,0.0042],[-0.663,-0.755,0.0161],[-0.603,-0.754,0.0227],[-0.54,-0.755,0.0253],[-0.481,-0.755,0.0317],[-0.418,-0.754,0.034],[-0.355,-0.754,0.0312],[-0.296,-0.755,0.0227],[-0.234,-0.753,0.0108],[-0.172,-0.754,0.0149],[-0.11,-0.755,0.0267],[0.012,-0.754,0.0233],[0.074,-0.753,0.0119],[0.196,-0.754,0.0241],[0.257,-0.755,0.0267],[0.319,-0.754,0.0233],[0.379,-0.754,0.02],[0.442,-0.755,0.0191],[0.501,-0.755,0.0191],[0.564,-0.755,0.0189],[0.627,-0.755,0.0179],[0.687,-0.755,0.0042],[-0.049,-0.752,0.0317],[0.134,-0.752,0.0149],[0.748,-0.694,0.0042],[-0.725,-0.693,0.0215],[-0.663,-0.693,0.0323],[-0.603,-0.693,0.0348],[-0.54,-0.693,0.034],[-0.481,-0.693,0.033],[-0.418,-0.693,0.0275],[-0.358,-0.693,0.0189],[-0.296,-0.693,0.0133],[-0.234,-0.693,0.0149],[-0.173,-0.693,0.0246],[-0.11,-0.693,0.0334],[-0.049,-0.693,0.0267],[0.012,-0.693,0.0149],[0.073,-0.693,0.0119],[0.134,-0.693,0.0215],[0.196,-0.693,0.0275],[0.257,-0.693,0.0253],[0.318,-0.693,0.0189],[0.379,-0.693,0.0152],[0.442,-0.693,0.0191],[0.503,-0.693,0.0189],[0.564,-0.693,0.0189],[0.624,-0.693,0.0169],[0.687,-0.693,0.0169],[-0.788,-0.631,0.0209],[-0.725,-0.631,0.0317],[-0.666,-0.633,0.0282],[-0.603,-0.631,0.0257],[-0.54,-0.631,0.0239],[-0.481,-0.631,0.0169],[-0.418,-0.631,0.0119],[-0.358,-0.631,0.0119],[-0.296,-0.631,0.0161],[-0.233,-0.633,0.0253],[-0.173,-0.633,0.0334],[-0.11,-0.631,0.0294],[0.075,-0.633,0.0191],[0.134,-0.633,0.0294],[0.196,-0.631,0.0253],[0.257,-0.633,0.0189],[0.38,-0.631,0.0174],[0.442,-0.631,0.0189],[0.501,-0.631,0.0182],[0.564,-0.631,0.0174],[0.626,-0.631,0.0169],[0.687,-0.631,0.0161],[0.748,-0.631,0.0149],[-0.051,-0.63,0.0174],[0.012,-0.63,0.0119],[0.072,-0.63,0.0191],[0.318,-0.63,0.0127],[-0.848,-0.57,0.006],[-0.788,-0.57,0.0149],[-0.725,-0.57,0.0133],[-0.664,-0.57,0.0108],[-0.603,-0.57,0.0119],[-0.543,-0.57,0.0119],[-0.481,-0.57,0.0149],[-0.418,-0.57,0.0182],[-0.358,-0.57,0.0233],[-0.296,-0.57,0.0304],[-0.233,-0.57,0.0334],[-0.173,-0.57,0.0294],[-0.11,-0.57,0.0174],[-0.049,-0.57,0.0108],[0.012,-0.57,0.02],[0.075,-0.57,0.0269],[0.134,-0.57,0.0275],[0.196,-0.57,0.0189],[0.257,-0.57,0.0123],[0.319,-0.57,0.0169],[0.379,-0.57,0.02],[0.442,-0.57,0.0189],[0.501,-0.57,0.0182],[0.564,-0.57,0.0179],[0.625,-0.57,0.0161],[0.687,-0.57,0.0169],[0.748,-0.57,0.0149],[0.809,-0.57,0.0149],[-0.849,-0.509,0.0108],[-0.788,-0.509,0.0149],[-0.666,-0.51,0.0215],[-0.603,-0.51,0.0241],[-0.542,-0.51,0.0241],[-0.481,-0.51,0.0282],[-0.356,-0.509,0.0323],[-0.296,-0.51,0.0322],[-0.233,-0.509,0.0241],[-0.173,-0.51,0.0161],[-0.11,-0.509,0.0119],[-0.051,-0.51,0.02],[0.012,-0.51,0.0283],[0.134,-0.51,0.0209],[0.195,-0.509,0.0119],[0.257,-0.51,0.0169],[0.318,-0.509,0.02],[0.379,-0.51,0.02],[0.442,-0.51,0.0179],[0.502,-0.509,0.0169],[0.564,-0.51,0.0169],[0.624,-0.51,0.0161],[0.687,-0.51,0.0161],[0.748,-0.509,0.0149],[0.809,-0.51,0.0149],[-0.725,-0.507,0.0174],[-0.418,-0.507,0.0322],[0.072,-0.507,0.0275],[0.872,-0.507,0.0067],[-0.91,-0.446,0.0084],[-0.851,-0.448,0.0215],[-0.788,-0.448,0.0299],[-0.725,-0.448,0.0338],[-0.664,-0.448,0.0334],[-0.603,-0.448,0.0338],[-0.54,-0.448,0.0334],[-0.481,-0.448,0.0323],[-0.418,-0.448,0.0294],[-0.357,-0.448,0.0239],[-0.296,-0.448,0.0182],[-0.233,-0.448,0.0123],[-0.173,-0.448,0.0149],[-0.11,-0.448,0.0211],[-0.051,-0.448,0.0299],[0.012,-0.448,0.0299],[0.072,-0.448,0.0209],[0.134,-0.448,0.0133],[0.197,-0.448,0.0174],[0.257,-0.448,0.0211],[0.318,-0.448,0.02],[0.379,-0.448,0.0189],[0.442,-0.448,0.0189],[0.501,-0.448,0.0174],[0.564,-0.448,0.0174],[0.625,-0.448,0.0161],[0.687,-0.448,0.0161],[0.748,-0.448,0.0149],[0.809,-0.448,0.0149],[0.871,-0.447,0.0123],[-0.788,-0.387,0.0317],[0.748,-0.386,0.0133],[-0.91,-0.385,0.0215],[-0.848,-0.385,0.0334],[-0.725,-0.385,0.0267],[-0.664,-0.385,0.0209],[-0.603,-0.385,0.0191],[-0.542,-0.385,0.0149],[-0.481,-0.385,0.0123],[-0.418,-0.385,0.0119],[-0.358,-0.385,0.0119],[-0.296,-0.385,0.0149],[-0.233,-0.385,0.0191],[-0.173,-0.385,0.0253],[-0.11,-0.385,0.0299],[-0.051,-0.385,0.0275],[0.012,-0.385,0.0209],[0.072,-0.385,0.0123],[0.134,-0.385,0.0169],[0.197,-0.385,0.0209],[0.257,-0.385,0.02],[0.316,-0.385,0.0189],[0.381,-0.385,0.0174],[0.442,-0.385,0.0174],[0.501,-0.385,0.0169],[0.564,-0.385,0.0161],[0.624,-0.385,0.0152],[0.687,-0.385,0.0161],[0.809,-0.385,0.0149],[0.87,-0.385,0.0123],[0.93,-0.385,0.0084],[-0.91,-0.325,0.033],[-0.851,-0.325,0.0317],[-0.788,-0.325,0.0191],[-0.725,-0.325,0.0149],[-0.665,-0.324,0.0108],[-0.603,-0.324,0.0133],[-0.542,-0.324,0.0149],[-0.481,-0.325,0.02],[-0.418,-0.325,0.0227],[-0.358,-0.325,0.0239],[-0.296,-0.325,0.0282],[-0.233,-0.325,0.0307],[-0.173,-0.325,0.0304],[-0.11,-0.325,0.0255],[-0.051,-0.325,0.0189],[0.012,-0.325,0.0123],[0.073,-0.325,0.0169],[0.134,-0.325,0.0227],[0.197,-0.325,0.0211],[0.257,-0.325,0.02],[0.319,-0.325,0.0179],[0.379,-0.325,0.0174],[0.442,-0.325,0.0174],[0.503,-0.325,0.0161],[0.564,-0.325,0.0161],[0.625,-0.325,0.0149],[0.687,-0.325,0.0149],[0.746,-0.325,0.0133],[0.809,-0.325,0.0127],[0.872,-0.325,0.0123],[0.931,-0.325,0.0108],[0.073,-0.264,0.0211],[0.196,-0.264,0.0189],[0.442,-0.264,0.0169],[0.501,-0.264,0.0161],[0.624,-0.264,0.0149],[0.687,-0.264,0.0149],[0.748,-0.265,0.0127],[0.931,-0.264,0.0108],[-0.972,-0.263,0.0174],[-0.91,-0.263,0.0304],[-0.848,-0.263,0.0174],[-0.788,-0.263,0.0119],[-0.725,-0.263,0.0174],[-0.664,-0.263,0.0233],[-0.603,-0.263,0.0283],[-0.54,-0.263,0.0317],[-0.481,-0.263,0.0334],[-0.418,-0.263,0.0322],[-0.355,-0.263,0.0307],[-0.296,-0.263,0.0294],[-0.233,-0.263,0.0246],[-0.173,-0.263,0.0189],[-0.11,-0.263,0.0149],[-0.051,-0.263,0.0149],[0.012,-0.263,0.02],[0.134,-0.263,0.0227],[0.257,-0.263,0.0189],[0.319,-0.263,0.0182],[0.379,-0.263,0.0169],[0.564,-0.263,0.0161],[0.809,-0.263,0.0133],[0.87,-0.263,0.0119],[0.99,-0.263,0.0042],[-0.97,-0.203,0.0227],[-0.91,-0.203,0.0152],[-0.849,-0.201,0.0108],[-0.788,-0.203,0.0227],[-0.725,-0.203,0.0299],[-0.664,-0.203,0.0317],[-0.603,-0.203,0.0307],[-0.541,-0.202,0.0253],[-0.481,-0.201,0.0215],[-0.418,-0.203,0.02],[-0.357,-0.201,0.0149],[-0.296,-0.201,0.0133],[-0.173,-0.201,0.0133],[-0.11,-0.203,0.0182],[-0.049,-0.201,0.0209],[0.012,-0.203,0.0227],[0.072,-0.203,0.0211],[0.134,-0.201,0.02],[0.197,-0.203,0.0189],[0.257,-0.203,0.0179],[0.319,-0.203,0.0174],[0.381,-0.201,0.0161],[0.442,-0.203,0.0161],[0.502,-0.202,0.0149],[0.564,-0.201,0.0149],[0.624,-0.203,0.0133],[0.687,-0.203,0.0149],[0.748,-0.201,0.0123],[0.809,-0.203,0.0123],[0.869,-0.203,0.0119],[0.931,-0.201,0.0108],[0.991,-0.203,0.0084],[-0.233,-0.2,0.0123],[0.992,-0.141,0.0084],[-0.972,-0.14,0.0149],[-0.91,-0.14,0.0149],[-0.848,-0.14,0.0239],[-0.788,-0.14,0.0317],[-0.725,-0.14,0.0317],[-0.664,-0.14,0.0239],[-0.603,-0.14,0.0189],[-0.54,-0.14,0.0149],[-0.481,-0.14,0.0133],[-0.418,-0.14,0.0149],[-0.357,-0.14,0.0149],[-0.296,-0.14,0.0209],[-0.233,-0.14,0.0233],[-0.173,-0.14,0.0233],[-0.11,-0.14,0.0241],[-0.051,-0.14,0.0227],[0.012,-0.14,0.0227],[0.073,-0.14,0.02],[0.134,-0.14,0.02],[0.196,-0.14,0.0174],[0.257,-0.14,0.0179],[0.319,-0.14,0.0169],[0.379,-0.14,0.0169],[0.442,-0.14,0.0161],[0.501,-0.14,0.0149],[0.564,-0.14,0.0149],[0.625,-0.14,0.0133],[0.687,-0.14,0.0133],[0.748,-0.14,0.0119],[0.809,-0.14,0.0127],[0.87,-0.14,0.0108],[0.931,-0.14,0.0108],[-0.973,-0.081,0.0119],[-0.91,-0.081,0.0239],[-0.848,-0.081,0.0322],[-0.788,-0.081,0.0282],[-0.664,-0.079,0.0119],[-0.603,-0.079,0.0123],[-0.542,-0.079,0.0169],[-0.481,-0.079,0.0227],[-0.418,-0.081,0.0246],[-0.357,-0.081,0.0241],[-0.296,-0.081,0.0253],[-0.233,-0.081,0.0246],[-0.173,-0.081,0.0233],[-0.11,-0.081,0.0227],[-0.049,-0.081,0.0209],[0.012,-0.081,0.02],[0.072,-0.081,0.02],[0.134,-0.081,0.0189],[0.197,-0.081,0.0189],[0.257,-0.081,0.0174],[0.318,-0.081,0.0169],[0.379,-0.081,0.0161],[0.442,-0.081,0.0161],[0.503,-0.081,0.0149],[0.564,-0.081,0.0149],[0.625,-0.081,0.0133],[0.687,-0.081,0.0133],[0.748,-0.081,0.0119],[0.809,-0.081,0.0119],[0.87,-0.081,0.0108],[0.931,-0.081,0.0094],[0.991,-0.081,0.009],[-0.725,-0.078,0.02],[-0.602,-0.019,0.0227],[-0.481,-0.019,0.0253],[-0.355,-0.021,0.0233],[-0.296,-0.019,0.0233],[-0.051,-0.019,0.0189],[-0.973,-0.018,0.0191],[-0.91,-0.018,0.0323],[-0.848,-0.018,0.0299],[-0.788,-0.018,0.0189],[-0.727,-0.018,0.0108],[-0.666,-0.018,0.0149],[-0.543,-0.018,0.0253],[-0.418,-0.018,0.0246],[-0.358,-0.018,0.0233],[-0.233,-0.018,0.0227],[-0.173,-0.018,0.0215],[-0.11,-0.018,0.02],[0.012,-0.018,0.02],[0.072,-0.018,0.0189],[0.134,-0.018,0.0182],[0.197,-0.018,0.0169],[0.257,-0.018,0.0174],[0.319,-0.018,0.0161],[0.379,-0.018,0.0161],[0.442,-0.018,0.0149],[0.501,-0.018,0.0149],[0.564,-0.018,0.0149],[0.624,-0.018,0.0123],[0.687,-0.018,0.0133],[0.748,-0.018,0.0108],[0.809,-0.018,0.0119],[0.869,-0.018,0.0108],[0.931,-0.018,0.0094],[0.991,-0.018,0.0084],[-0.973,0.042,0.0283],[-0.91,0.042,0.0317],[-0.848,0.042,0.02],[-0.787,0.043,0.0108],[-0.725,0.043,0.0169],[-0.665,0.043,0.0253],[-0.603,0.042,0.027],[-0.542,0.042,0.0253],[-0.481,0.042,0.0253],[-0.418,0.042,0.0241],[-0.356,0.043,0.0227],[-0.296,0.042,0.0227],[-0.233,0.042,0.0217],[-0.173,0.042,0.0209],[-0.11,0.042,0.02],[-0.051,0.042,0.0189],[0.012,0.042,0.0189],[0.072,0.042,0.0174],[0.134,0.042,0.0174],[0.197,0.042,0.0169],[0.257,0.042,0.0161],[0.318,0.042,0.0149],[0.379,0.042,0.0152],[0.442,0.042,0.0149],[0.501,0.042,0.0133],[0.564,0.042,0.0123],[0.625,0.042,0.0119],[0.686,0.043,0.0108],[0.746,0.042,0.0108],[0.809,0.042,0.0108],[0.869,0.042,0.0094],[0.931,0.043,0.0084],[0.991,0.043,0.0084],[-0.355,0.101,0.0215],[-0.97,0.104,0.0282],[-0.91,0.104,0.0215],[-0.849,0.104,0.0108],[-0.788,0.104,0.0179],[-0.725,0.104,0.0267],[-0.666,0.104,0.0267],[-0.603,0.104,0.0253],[-0.54,0.104,0.0239],[-0.481,0.104,0.0233],[-0.418,0.104,0.0233],[-0.358,0.104,0.0215],[-0.296,0.104,0.0215],[-0.233,0.104,0.0211],[-0.173,0.104,0.0209],[-0.11,0.104,0.0191],[-0.051,0.104,0.0189],[0.012,0.104,0.0189],[0.072,0.104,0.0169],[0.134,0.104,0.0179],[0.197,0.104,0.0169],[0.257,0.104,0.0169],[0.318,0.104,0.0149],[0.379,0.104,0.0152],[0.442,0.104,0.0149],[0.501,0.104,0.0149],[0.564,0.104,0.0127],[0.625,0.104,0.0119],[0.687,0.104,0.0119],[0.746,0.104,0.0108],[0.809,0.104,0.0094],[0.869,0.104,0.009],[0.93,0.104,0.0084],[0.991,0.104,0.0084],[-0.972,0.164,0.0189],[-0.91,0.164,0.0133],[-0.848,0.164,0.0149],[-0.788,0.164,0.0267],[-0.727,0.164,0.0267],[-0.666,0.164,0.0255],[-0.603,0.164,0.0253],[-0.54,0.164,0.0233],[-0.481,0.164,0.0227],[-0.418,0.164,0.0227],[-0.357,0.164,0.0211],[-0.296,0.164,0.0211],[-0.233,0.164,0.02],[-0.173,0.164,0.02],[-0.11,0.164,0.0189],[-0.051,0.164,0.0179],[0.012,0.164,0.0174],[0.072,0.166,0.0161],[0.134,0.164,0.0161],[0.196,0.166,0.0149],[0.257,0.166,0.0149],[0.318,0.164,0.0149],[0.379,0.164,0.0149],[0.442,0.164,0.0127],[0.501,0.164,0.0123],[0.564,0.164,0.0119],[0.624,0.164,0.0108],[0.687,0.166,0.0108],[0.746,0.164,0.0094],[0.809,0.164,0.0094],[0.869,0.166,0.0084],[0.931,0.164,0.0084],[0.99,0.164,0.0067],[-0.973,0.227,0.0127],[-0.91,0.227,0.0127],[-0.848,0.227,0.0239],[-0.788,0.227,0.0275],[-0.725,0.227,0.0267],[-0.666,0.227,0.0241],[-0.603,0.227,0.0241],[-0.54,0.227,0.0233],[-0.481,0.227,0.0215],[-0.418,0.227,0.0217],[-0.357,0.227,0.0211],[-0.296,0.227,0.0209],[-0.233,0.227,0.02],[-0.173,0.227,0.0189],[-0.11,0.227,0.0182],[-0.051,0.227,0.0174],[0.012,0.227,0.0174],[0.072,0.227,0.0169],[0.134,0.227,0.0169],[0.196,0.227,0.0149],[0.257,0.227,0.0152],[0.319,0.227,0.0149],[0.379,0.227,0.0149],[0.442,0.227,0.0133],[0.501,0.227,0.0127],[0.564,0.227,0.0119],[0.625,0.227,0.0108],[0.687,0.227,0.0108],[0.746,0.227,0.009],[0.809,0.227,0.0094],[0.87,0.227,0.0084],[0.931,0.227,0.0084],[0.99,0.227,0.0067],[-0.973,0.287,0.0042],[-0.911,0.289,0.0149],[-0.85,0.288,0.0267],[-0.788,0.287,0.0267],[-0.725,0.287,0.0253],[-0.665,0.289,0.0233],[-0.603,0.288,0.0227],[-0.48,0.289,0.0211],[-0.418,0.288,0.0209],[-0.355,0.287,0.02],[-0.296,0.287,0.0191],[-0.234,0.289,0.0189],[-0.173,0.287,0.0182],[-0.11,0.288,0.0169],[-0.051,0.288,0.0169],[0.012,0.288,0.0161],[0.072,0.287,0.0152],[0.134,0.288,0.0149],[0.196,0.287,0.0149],[0.257,0.287,0.0149],[0.318,0.287,0.0127],[0.379,0.287,0.0133],[0.442,0.288,0.0119],[0.501,0.287,0.0119],[0.564,0.287,0.0108],[0.624,0.287,0.0108],[0.687,0.287,0.0108],[0.746,0.288,0.0084],[0.807,0.287,0.0084],[0.869,0.287,0.0084],[0.931,0.287,0.0067],[-0.54,0.29,0.0227],[-0.358,0.29,0.02],[-0.91,0.349,0.0191],[-0.851,0.349,0.0275],[-0.788,0.349,0.0257],[-0.725,0.349,0.0233],[-0.664,0.349,0.0227],[-0.603,0.349,0.0227],[-0.54,0.349,0.0215],[-0.481,0.349,0.0209],[-0.418,0.349,0.0211],[-0.358,0.349,0.02],[-0.296,0.349,0.0189],[-0.233,0.349,0.0189],[-0.173,0.349,0.0182],[-0.11,0.349,0.0174],[-0.051,0.349,0.0169],[0.012,0.349,0.0169],[0.072,0.349,0.0161],[0.134,0.349,0.0149],[0.194,0.349,0.0149],[0.257,0.349,0.0149],[0.319,0.349,0.0133],[0.379,0.349,0.0127],[0.442,0.349,0.0123],[0.501,0.349,0.0119],[0.564,0.349,0.0108],[0.624,0.349,0.0108],[0.687,0.349,0.0108],[0.746,0.349,0.009],[0.809,0.349,0.009],[0.869,0.349,0.0084],[0.931,0.349,0.0084],[-0.851,0.409,0.0255],[-0.788,0.41,0.0241],[-0.725,0.41,0.0233],[-0.666,0.409,0.0227],[-0.603,0.41,0.0211],[-0.542,0.41,0.0211],[-0.481,0.409,0.0209],[-0.418,0.41,0.02],[-0.358,0.409,0.02],[-0.296,0.409,0.0189],[-0.233,0.41,0.0189],[-0.173,0.41,0.0174],[-0.11,0.41,0.0174],[-0.051,0.41,0.0169],[0.073,0.41,0.0149],[0.134,0.41,0.0149],[0.257,0.41,0.0127],[0.442,0.41,0.0119],[0.501,0.41,0.0108],[0.564,0.41,0.0094],[0.624,0.41,0.0094],[0.687,0.41,0.009],[0.746,0.41,0.0084],[0.809,0.41,0.0084],[0.869,0.41,0.0067],[0.93,0.41,0.006],[-0.91,0.412,0.0133],[0.012,0.412,0.0161],[0.197,0.412,0.0133],[0.318,0.412,0.0123],[0.379,0.412,0.0123],[-0.849,0.472,0.0227],[-0.788,0.472,0.0239],[-0.725,0.472,0.0239],[-0.663,0.472,0.0217],[-0.603,0.472,0.0215],[-0.542,0.472,0.0209],[-0.481,0.472,0.0209],[-0.418,0.472,0.0209],[-0.357,0.472,0.0189],[-0.296,0.472,0.0189],[-0.234,0.472,0.0174],[-0.173,0.472,0.0182],[-0.11,0.472,0.0174],[-0.051,0.472,0.0169],[0.012,0.472,0.0169],[0.073,0.472,0.0149],[0.134,0.472,0.0149],[0.196,0.472,0.0133],[0.257,0.472,0.0133],[0.318,0.472,0.0119],[0.379,0.472,0.0123],[0.442,0.472,0.0119],[0.501,0.472,0.0108],[0.564,0.472,0.0108],[0.624,0.472,0.0094],[0.687,0.472,0.009],[0.746,0.472,0.0084],[0.809,0.472,0.0084],[0.869,0.472,0.0084],[-0.664,0.533,0.0211],[-0.603,0.533,0.0209],[-0.481,0.533,0.0191],[-0.418,0.533,0.0189],[-0.296,0.533,0.0169],[-0.233,0.533,0.0169],[0.625,0.533,0.0084],[0.746,0.533,0.0067],[0.809,0.531,0.0067],[-0.848,0.534,0.009],[-0.788,0.534,0.0233],[-0.725,0.534,0.0227],[-0.54,0.534,0.02],[-0.355,0.534,0.0182],[-0.173,0.534,0.0169],[-0.11,0.534,0.0161],[-0.051,0.534,0.0161],[0.012,0.534,0.0161],[0.072,0.534,0.0149],[0.134,0.534,0.0149],[0.194,0.534,0.0127],[0.257,0.534,0.0133],[0.319,0.534,0.0119],[0.379,0.534,0.0119],[0.442,0.534,0.0119],[0.501,0.534,0.0108],[0.564,0.534,0.009],[0.687,0.534,0.0084],[-0.788,0.593,0.0169],[0.012,0.593,0.0149],[0.625,0.593,0.0084],[-0.727,0.594,0.0227],[-0.663,0.594,0.0211],[-0.603,0.594,0.0211],[-0.54,0.594,0.0209],[-0.481,0.594,0.02],[-0.418,0.594,0.02],[-0.358,0.594,0.0189],[-0.296,0.594,0.0182],[-0.233,0.594,0.0174],[-0.173,0.594,0.0174],[-0.11,0.594,0.0169],[-0.051,0.594,0.0161],[0.072,0.594,0.0149],[0.134,0.594,0.0149],[0.196,0.594,0.0123],[0.257,0.594,0.0127],[0.318,0.594,0.0119],[0.379,0.594,0.0119],[0.442,0.594,0.0108],[0.501,0.594,0.0108],[0.564,0.594,0.009],[0.687,0.594,0.0084],[0.746,0.594,0.0084],[0.807,0.594,0.006],[-0.785,0.654,0.0042],[-0.725,0.655,0.0179],[-0.541,0.656,0.0182],[-0.418,0.655,0.0174],[-0.173,0.655,0.0161],[-0.112,0.655,0.0149],[-0.051,0.655,0.0149],[0.072,0.655,0.0133],[0.257,0.655,0.0119],[0.318,0.655,0.0108],[0.379,0.655,0.0108],[0.564,0.655,0.0084],[0.624,0.654,0.0084],[0.687,0.654,0.0084],[0.746,0.655,0.006],[-0.666,0.657,0.0209],[-0.603,0.657,0.0191],[-0.481,0.657,0.0189],[-0.358,0.657,0.0174],[-0.296,0.657,0.0169],[-0.233,0.657,0.0161],[0.012,0.657,0.0149],[0.134,0.657,0.0127],[0.194,0.657,0.0123],[0.442,0.657,0.0108],[0.501,0.657,0.0094],[0.685,0.715,0.006],[-0.725,0.716,0.0042],[-0.666,0.716,0.02],[-0.603,0.716,0.02],[-0.54,0.716,0.0189],[-0.481,0.716,0.0189],[-0.418,0.716,0.0182],[-0.358,0.716,0.0169],[-0.296,0.716,0.0169],[-0.233,0.716,0.0161],[-0.173,0.718,0.0149],[-0.11,0.716,0.0149],[-0.051,0.716,0.0149],[0.012,0.716,0.0149],[0.072,0.716,0.0133],[0.134,0.716,0.0127],[0.196,0.716,0.0119],[0.257,0.716,0.0123],[0.318,0.716,0.0108],[0.379,0.716,0.0108],[0.442,0.716,0.0094],[0.501,0.716,0.0094],[0.564,0.716,0.0084],[0.624,0.716,0.0084],[-0.603,0.776,0.0149],[-0.481,0.776,0.0174],[-0.416,0.778,0.0161],[-0.357,0.776,0.0161],[-0.294,0.778,0.0149],[-0.234,0.778,0.0149],[-0.172,0.777,0.0149],[-0.11,0.778,0.0133],[-0.051,0.778,0.0133],[0.072,0.776,0.0123],[0.134,0.778,0.0119],[0.196,0.778,0.0108],[0.257,0.776,0.0119],[0.316,0.778,0.0108],[0.379,0.776,0.0094],[0.442,0.778,0.0094],[0.501,0.778,0.0084],[0.563,0.778,0.0067],[0.626,0.777,0.006],[-0.54,0.779,0.0179],[0.012,0.779,0.0133],[-0.542,0.839,0.0119],[-0.481,0.839,0.0174],[-0.416,0.839,0.0161],[-0.357,0.839,0.0161],[-0.296,0.839,0.0161],[-0.234,0.839,0.0149],[-0.173,0.839,0.0149],[-0.11,0.839,0.0149],[-0.051,0.839,0.0149],[0.012,0.839,0.0133],[0.072,0.839,0.0127],[0.134,0.839,0.0127],[0.194,0.839,0.0119],[0.257,0.839,0.0119],[0.318,0.839,0.009],[0.379,0.839,0.0108],[0.44,0.839,0.0084],[0.501,0.839,0.0084],[0.564,0.839,0.0067],[-0.418,0.899,0.0127],[-0.358,0.9,0.0149],[-0.296,0.9,0.0149],[-0.233,0.9,0.0149],[-0.173,0.899,0.0133],[-0.11,0.899,0.0127],[-0.051,0.9,0.0123],[0.012,0.9,0.0119],[0.073,0.9,0.0108],[0.318,0.9,0.0084],[0.379,0.9,0.0084],[-0.478,0.901,0.0042],[0.134,0.901,0.0119],[0.197,0.901,0.0108],[0.257,0.901,0.0094],[0.44,0.901,0.006],[0.501,0.901,0.0042],[-0.296,0.961,0.0094],[-0.233,0.961,0.0133],[-0.173,0.961,0.0149],[-0.11,0.961,0.0127],[-0.051,0.961,0.0127],[0.012,0.961,0.0123],[0.072,0.961,0.0119],[0.134,0.961,0.0108],[0.196,0.961,0.009],[0.257,0.961,0.0094],[0.319,0.961,0.0084],[-0.11,1.021,0.0067],[-0.051,1.021,0.0084],[0.01,1.021,0.0084],[0.072,1.021,0.0084],[0.134,1.021,0.0084],[0.194,1.021,0.006]];
+function dotBall(g,x,y,R,t,e,spin,ink,form=1){g.fillStyle=ink;g.beginPath();
+ for(const[u,v,s]of DOTS){const q=Math.hypot(u,v),w=Math.sin(q*11-t/130)*e,k=1+w*.06,away=(1-form)*(1.5+Math.sin(u*40+v*17));
+  const a=Math.atan2(v,u)+(1-form)*2,px=x+Math.cos(a)*q*R*(k+away),py=y+Math.sin(a)*q*R*(k+away),r=Math.max(.4,s*R*(1+w*.45+.12*Math.sin(u*3+v*2-spin*2)));
+  g.moveTo(px+r,py);g.arc(px,py,r,0,7)}g.fill()}
+
+const DB={e:0,spin:0};
+frameOrb=function(now,dt){const st=S?S.state:"idle",lv=S?S.level:0;
+ const goal=st==="speaking"?.35+Math.min(.65,lv*3):st==="listening"?.2+Math.min(.8,lv*4):st==="thinking"?.35:st==="confirming"?.2:0;
+ DB.e+=(goal-DB.e)*ease(dt,goal>DB.e?16:5);DB.spin+=dt*(st==="thinking"?2.5:.5);
+ cx2.setTransform(DPR,0,0,DPR,0,0);cx2.clearRect(0,0,W,H);
+ const x=W/2,y=H*.46,R=Math.max(20,Math.min(W*.33,H*.31))*(1+DB.e*.05+Math.sin(now/900)*.01);
+ dotBall(cx2,x,y,R,now,DB.e,DB.spin,"#F5F4F0");
+ cx2.strokeStyle="#f5f4f033";cx2.setLineDash([3,7]);cx2.beginPath();cx2.ellipse(x,y,R*1.4,R*.3,-.12,0,TAU);cx2.stroke();cx2.setLineDash([]);
+ const o=DB.spin*1.3,a=Math.cos(o)*R*1.4,b=Math.sin(o)*R*.3;cx2.fillStyle="#fff";cx2.beginPath();cx2.arc(x+a*.993+b*.12,y-a*.12+b*.993,4,0,TAU);cx2.fill()};
+{const right=document.querySelector(".col.right"),status=document.querySelector(".col.left .panel");right.prepend(status);
+ const b=document.createElement("button");b.className="railbtn";b.textContent="Details";b.setAttribute("aria-expanded","true");document.querySelector(".center").append(document.querySelector(".keys"));
+ b.onclick=()=>{const off=document.querySelector(".hud").classList.toggle("norail");b.setAttribute("aria-expanded",String(!off))};document.querySelector(".mark").append(b)}
+
+/* toolbar icons */
+{const I={mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+ capsule:'<rect x="3" y="8" width="18" height="8" rx="4"/>',ai:'<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>',voice:'<path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>',
+ camera:'<path d="M8 13V5a1.5 1.5 0 0 1 3 0v6V4a1.5 1.5 0 0 1 3 0v7V6a1.5 1.5 0 0 1 3 0v8c0 4-2 7-6 7-3 0-4-2-7-7a1.5 1.5 0 0 1 2.500-1.500z"/>',
+ clear:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',quit:'<path d="M12 3v9M7 6a8 8 0 1 0 10 0"/>'};
+ document.querySelectorAll(".key").forEach((k)=>{k.insertAdjacentHTML("afterbegin",'<svg viewBox="0 0 24 24" aria-hidden="true">'+I[k.dataset.k]+'</svg>');if(k.dataset.k==="mic")k.querySelector("span").textContent="Talk"})}
+
+/* ---------------- the assistant's chosen name (the window title stays JARVIS so the app can find itself) */
+let shownName = "";
+function wakePhrase() { return "Hey " + (!shownName || shownName === "JARVIS" ? "Jarvis" : shownName); }
+function showName(n) {
+  if (!n || n === shownName) return; shownName = n;
+  for (const e of document.querySelectorAll(".mark span, .brand h1")) e.textContent = n;
+  const wake = wakePhrase();
+  for (const e of document.querySelectorAll("[data-wake]")) e.textContent = wake;
+  $("cmd").placeholder = `Type a request, or say "${wake}"`;
+}
+$("anameSave").onclick = () => api("/api/name", { name: $("aname").value }).then((r) => { if (r.ok) $("aname").value = ""; });
+$("aname").onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") $("anameSave").click(); };
+
+/* ---------------- command guide (/help) */
+/* [icon, colour, title, text ({wake} and {name} are filled in), button] */
+const GUIDE=[
+["mic","#4cc9f0","Talk to it","Say \"{wake}\", tap Right Ctrl, or just type."],
+["bolt","#ffd166","Ask it to do things","\"Open YouTube\", \"Set a timer for 5 minutes\", \"Turn the volume down\"."],
+["key","#80ed99","Add your AI key","Get a free key at console.groq.com, then paste it here.","ai"],
+["wave","#c77dff","Teach it your voice","Read five short sentences so it can obey only you.","voice"],
+["tag","#ff8fab","Change its name","Type /name Friday. Then wake it with \"Hey Friday\".","voice"],
+["phone","#ff9f68","Use it on your phone","Get our mobile app and scan the code to connect.","app"]];
+const ICONS={
+mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path class="i-pulse" d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+bolt:'<path class="i-pulse" d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+key:'<g class="i-swing"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v4M21 12v3"/></g>',
+wave:'<path class="i-bar" d="M4 10v4"/><path class="i-bar" d="M8 6v12"/><path class="i-bar" d="M12 3v18"/><path class="i-bar" d="M16 7v10"/><path class="i-bar" d="M20 10v4"/>',
+tag:'<g class="i-swing"><path d="M3 4h8l10 10-7 7L4 11z"/><circle cx="8" cy="9" r="1.4"/></g>',
+phone:'<g class="i-float"><rect x="7" y="2" width="10" height="20" rx="2.500"/><path d="M11 18h2"/></g>'};
+const HELP=[["AI and keys",[["/keys","Open AI Core to add, switch or remove keys"],["/key groq 2","Opens the same panel to manage that key"],["/delkey groq 2","Delete saved key number 2 for Groq"],["/provider groq 2","Choose which AI service and key JARVIS uses"],["/model NAME","Change the AI model, for speed or quality"]]],
+["Voice",[["/stt offline|cloud|auto","Where your speech is turned into text"],["/interrupt on|off","Talk over JARVIS to stop it"],["/conversation","Keep listening for a back-and-forth chat"],["/followup","Listen for a follow-up after a reply"],["/idle SECONDS","How long it waits before ending a session"],["/pause SECONDS","Silence that means you have finished speaking"],["/voice","Voice lock, so it responds to your voice"]]],
+["App and devices",[["/phone on|off","Allow or stop phone control"],["/capsule on|off","Show or hide the small floating capsule"],["/camera on|off","Hand gesture control through the camera"],["/perf auto|low|high","Balance smoothness against processor use"],["/name NAME","Rename your assistant"],["/signin","Sign in to Google in the JARVIS browser"],["/shortcut","Create the desktop shortcut again"],["/clear","Clear the activity log"]]]];
+function openHelp(){if(document.getElementById("help"))return;const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e};
+ const fill=t=>t.replace("{wake}",wakePhrase()),before=document.activeElement;
+ const wrap=el("div"),box=el("div","hbox"),head=el("header"),x=el("button","hx","Close"),body=el("div","hbody");wrap.id="help";box.setAttribute("role","dialog");box.setAttribute("aria-label","Help");
+ const title=el("div");title.append(el("h2","","How can we help?"),el("p","","Six things to get you started."));head.append(title,x);
+ const guide=el("div","hguide");
+ GUIDE.forEach(([icon,color,h,t,go],i)=>{const c=el("article"),ic=el("i","hicon");c.style.setProperty("--c",color);c.style.animationDelay=i*60+"ms";
+  ic.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ICONS[icon]+'</svg>';
+  const txt=el("div");txt.append(el("h4","",h),el("p","",fill(t)));
+  if(go){const a=el("button","hgo",{ai:"Add key",voice:"Open voice settings",app:"Get the app"}[go]);a.onclick=()=>{close();go==="ai"?openAi():go==="voice"?openVoice():window.showMobileApp?.()};txt.append(a)}
+  c.append(ic,txt);guide.append(c)});
+ body.append(guide);
+ const more=(label)=>{const d=el("details","hmore");d.append(el("summary","",label));body.append(d);return d};
+ const keys=more("Keyboard shortcuts");keys.append($("helpModal").querySelector(".keys-list").cloneNode(true));
+ const all=more("All typed commands");
+ for(const[name,rows]of HELP){all.append(el("h3","",name));for(const[c,d]of rows){const b=el("button","hrow");b.append(el("code","",c),el("span","",d));b.onclick=()=>{close();const i=$("cmd");i.value=c.replace(/ (NAME|SECONDS)$/," ").replace(/ \S*\|\S*$/," ");i.focus()};all.append(b)}}
+ box.append(head,body);wrap.append(box);document.body.append(wrap);
+ const key=e=>{if(e.key==="Escape")close()};function close(){wrap.remove();removeEventListener("keydown",key);before?.focus?.()}
+ x.onclick=close;wrap.onclick=e=>{if(e.target===wrap)close()};addEventListener("keydown",key);x.focus()}
+/* fade the edges of the right column when there is more to scroll */
+{const r=document.querySelector(".col.right");if(r){const upd=()=>{r.classList.toggle("more-up",r.scrollTop>4);r.classList.toggle("more-down",r.scrollHeight-r.clientHeight-r.scrollTop>4)};
+r.addEventListener("scroll",upd,{passive:true});new ResizeObserver(upd).observe(r);setInterval(upd,1500)}}
+
+/* ---------------- first-launch account: after the intro, before the pairing QR */
+/* Keep the home screen out of sight from the first frame, until sign-up and pairing are finished. */
+const homeParts=[...document.body.children].filter(e=>e.id!=="boot"&&e.tagName!=="SCRIPT");
+homeParts.forEach(e=>e.classList.add("homewait"));document.body.classList.add("setup");
+window.revealHome=()=>{if(!document.body.classList.contains("setup"))return;document.body.classList.remove("setup");homeParts.forEach(e=>{e.classList.remove("homewait");e.classList.add("homein")})};
+window.jarvisAccount=new Promise(done=>{
+ const boot=$("boot"),afterIntro=()=>new Promise(ok=>{const c=()=>boot.classList.contains("done")?ok():setTimeout(c,30);c()});
+ const get=()=>api("/api/account",{}).catch(()=>new Promise(r=>setTimeout(r,800)).then(get));
+ get().then(async r=>{if(r.account){window.setProfile(r.account);window.revealHome();return done()}await afterIntro();build(done)});
+ function build(done){const w=document.createElement("div");w.id="acct";w.setAttribute("role","dialog");w.setAttribute("aria-label","Create your account");
+ w.innerHTML=`<div class="abox"><aside><img src="/icon.png" alt=""><h2>Welcome to JARVIS</h2><p>Create your profile to get started. It stays on this PC.</p><ol><li class="on">Your profile</li><li>Terms and privacy</li></ol></aside><main>
+ <section id="a1"><h3>Create your account</h3><div class="aface"><label class="aphoto"><span id="apic">+</span><span><b>Profile picture</b><small>Upload, or pick a face</small></span><input id="afile" type="file" accept="image/*" hidden></label><div id="afaces"></div></div>
+ <div class="agrid"><label>Full name<input id="aname" maxlength="60" autocomplete="name"></label><label>What should JARVIS call you?<input id="anick" maxlength="30"></label><label>Email (optional)<input id="amail" type="email" maxlength="100" autocomplete="email"></label><label>Occupation (optional)<input id="arole" maxlength="60"></label></div></section>
+ <section id="a2" hidden><h3>Terms and privacy</h3><div class="apol">
+ <h4>Your data on this PC</h4><p>Your profile, picture, settings, API keys and paired devices are stored on this computer. JARVIS has no advertising or analytics.</p>
+ <h4>Online services</h4><p>To understand requests, your commands, recorded speech and screenshots you ask about may be sent to the AI provider whose key you add, and handled under its privacy policy.</p>
+ <h4>Phone connection</h4><p>Paired phones can send commands and files and may share status, battery and location. If you set up a relay, that traffic passes through it. A local connection is not encrypted, so use a network you trust.</p>
+ <h4>Control of your computer</h4><p>JARVIS can open apps, type, move the mouse and manage files. Check important commands, and accept only devices you know.</p>
+ <h4>API keys and availability</h4><p>You supply your own key. Features depend on your key, plan and provider, and may stop working. Provider charges are your responsibility.</p>
+ <h4>Your choices</h4><p>You can remove paired devices and keys at any time. To delete your profile, close JARVIS and delete account.json from the JARVIS data folder.</p>
+ <h4>Terms of use</h4><p>JARVIS is a personal project designed by Arjun and is provided as is, without warranty. Use it only on computers and devices you have permission to control.</p></div>
+ <label class="aok"><input type="checkbox" id="aok"> I have read and accept the terms and privacy policy.</label></section>
+ <p id="aerr" role="alert"></p><footer><button type="button" id="aback" hidden>Back</button><button type="button" id="anext" disabled>Continue</button></footer></main></div>`;
+ document.body.append(w);let step=1,photo="";const q=i=>w.querySelector("#"+i),name=q("aname"),next=q("anext");
+ facePicker(q("afaces"),"",v=>{photo=v;showPic(q("apic"),v)});
+ const sync=()=>{next.disabled=step===1?!name.value.trim():!q("aok").checked;next.textContent=step===1?"Continue":"Create account";q("a1").hidden=step!==1;q("a2").hidden=step!==2;q("aback").hidden=step===1;w.querySelectorAll("li").forEach((l,i)=>l.classList.toggle("on",i===step-1))};
+ name.oninput=sync;q("aok").onchange=sync;q("aback").onclick=()=>{step=1;q("aerr").textContent="";sync()};
+ q("afile").onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{const c=document.createElement("canvas"),m=Math.min(im.width,im.height);c.width=c.height=160;c.getContext("2d").drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,160,160);photo=c.toDataURL("image/jpeg",.75);showPic(q("apic"),photo);w.querySelectorAll("#afaces button").forEach(b=>b.classList.remove("sel"));URL.revokeObjectURL(im.src)};im.onerror=()=>q("aerr").textContent="That picture could not be read.";im.src=URL.createObjectURL(f)};
+ next.onclick=async()=>{const m=q("amail");if(step===1){if(!m.checkValidity()){q("aerr").textContent="Check the email address.";return}q("aerr").textContent="";step=2;return sync()}
+  next.disabled=true;try{const r=await api("/api/account",{name:name.value,nickname:q("anick").value,email:m.value,role:q("arole").value,photo,accepted:true});if(!r.account)throw new Error(r.error);window.setProfile(r.account);w.classList.add("out");setTimeout(()=>{w.remove();done()},500)}catch(e){q("aerr").textContent=e.message||"Could not save. Try again.";next.disabled=false}};
+ w.addEventListener("keydown",e=>{e.stopPropagation();if(e.key==="Enter"&&e.target.tagName==="INPUT"&&!next.disabled)next.click()});sync();name.focus()}
+});
+
+/* ---------------- animated faces (original drawings) and the profile panel */
+var FACES;
+/* 3D characters, pre-rendered so they appear at once. Sheet: 10 x 6 frames; 24 idle, then 36 of that character's own hover move. */
+function faces(){if(FACES)return FACES;
+ FACES=["Pip","Milo","Mochi","Bolt","Juno","Cosmo","Poppy","Biscuit","Zuzu","Ziggy"].map((n,i)=>({name:n,svg:`<span class="face face3d" data-f="${i}"></span>`}));
+ /* load the sheets one at a time and retry, so a busy moment never leaves a face blank */
+ const sheets=document.head.appendChild(document.createElement("style"));
+ const load=(i,tries)=>{if(i>9)return;const url=`/faces/${i}.webp${tries?"?retry="+tries:""}`,img=new Image();
+  img.onload=()=>{sheets.append(`.face3d[data-f="${i}"]{background-image:url("${url}")}`);load(i+1,0)};
+  img.onerror=()=>tries<5?setTimeout(load,300*(tries+1),i,tries+1):load(i+1,0);img.src=url};
+ load(0,0);
+ const still=matchMedia("(prefers-reduced-motion:reduce)");let last=0;
+ (function play(now){requestAnimationFrame(play);if(still.matches||document.hidden||now-last<33)return;last=now;
+  document.querySelectorAll(".face3d").forEach(el=>{if(!el.offsetParent&&!el.closest("#me"))return;
+   const over=(el.closest("button,.aphoto,.pav")||el).matches(":hover,:focus-visible");
+   if(over&&el.since===undefined)el.since=now;
+   /* a move that has started always finishes, so it never snaps back half-way */
+   let t=el.since===undefined?-1:(now-el.since)/1500;if(t>=1){if(over){el.since=now-((t%1)*1500);t%=1}else{el.since=undefined;t=-1}}
+   const k=t<0?Math.floor(now/83+el.dataset.f*5)%24:24+Math.floor(t*36);
+   el.style.backgroundPosition=`${(k%10)*100/9}% ${Math.floor(k/10)*20}%`})})(0);
+ return FACES}
+setTimeout(faces,200);
+function showPic(el,v,fallback="+"){el.textContent="";el.innerHTML="";el.style.backgroundImage="";const m=/^face:(\d)$/.exec(v||"");if(m)el.innerHTML=faces()[m[1]].svg;else if(v)el.style.backgroundImage=`url(${v})`;else el.textContent=fallback}
+function facePicker(box,current,pick){box.className="faces";faces().forEach((f,i)=>{const b=document.createElement("button");b.type="button";b.dataset.name=f.name;b.setAttribute("aria-label",f.name+" face");b.innerHTML=f.svg;b.style.animationDelay=i*55+"ms";if(current==="face:"+i)b.className="sel";b.onclick=()=>{box.querySelectorAll("button").forEach(x=>x.classList.remove("sel"));b.classList.add("sel");pick("face:"+i)};box.append(b)})}
+function cropPhoto(file,ok){const im=new Image();im.onload=()=>{const c=document.createElement("canvas"),m=Math.min(im.width,im.height);c.width=c.height=160;c.getContext("2d").drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,160,160);URL.revokeObjectURL(im.src);ok(c.toDataURL("image/jpeg",.75))};im.src=URL.createObjectURL(file)}
+window.setProfile=a=>{let b=document.getElementById("me");if(!b){b=document.createElement("button");b.id="me";b.type="button";document.body.append(b)}b.innerHTML="<i></i><span></span>";showPic(b.firstChild,a.photo,a.name[0].toUpperCase());b.lastChild.textContent=a.name;b.setAttribute("aria-label","Open your profile");b.onclick=()=>profilePanel(a)};
+function profilePanel(a){if(document.getElementById("prof"))return;let photo=a.photo;const w=document.createElement("div");w.id="prof";
+ w.innerHTML=`<div class="pcard" role="dialog" aria-label="Your profile"><div class="pcover"><button type="button" class="px">Close</button></div><label class="pav"><span></span><em>Change photo</em><input type="file" accept="image/*" hidden></label><h2></h2><p class="psub"></p><div class="pf"><label>Full name<input data-k="name" maxlength="60"></label><label>What should JARVIS call you?<input data-k="nickname" maxlength="30"></label><label>Email<input data-k="email" type="email" maxlength="100"></label><label>Occupation<input data-k="role" maxlength="60"></label><div>Or pick a face<div class="pfaces"></div></div></div><p class="perr" role="status"></p><button type="button" class="psave">Save changes</button></div>`;
+ document.body.append(w);const q=s=>w.querySelector(s),av=q(".pav span"),err=q(".perr");
+ const head=x=>{q("h2").textContent=x.name;q(".psub").textContent=[x.role,x.email].filter(Boolean).join(" · ")||"Member since "+x.accepted_at.slice(0,10)};
+ head(a);showPic(av,photo,a.name[0]);w.querySelectorAll("[data-k]").forEach(i=>i.value=a[i.dataset.k]||"");
+ facePicker(q(".pfaces"),photo,v=>{photo=v;showPic(av,v)});q("input[type=file]").onchange=e=>e.target.files[0]&&cropPhoto(e.target.files[0],v=>{photo=v;showPic(av,v);w.querySelectorAll(".faces .sel").forEach(x=>x.classList.remove("sel"))});
+ const close=()=>{w.classList.add("out");setTimeout(()=>w.remove(),350)};q(".px").onclick=close;w.onclick=e=>{if(e.target===w)close()};w.onkeydown=e=>{e.stopPropagation();if(e.key==="Escape")close()};
+ const save=q(".psave");save.onclick=async()=>{const d={photo,accepted:true};w.querySelectorAll("[data-k]").forEach(i=>d[i.dataset.k]=i.value);save.disabled=true;err.textContent="";try{const r=await api("/api/account",d);if(!r.account)throw new Error(r.error);a=r.account;head(a);window.setProfile(a);save.textContent="Saved ✓";setTimeout(()=>save.textContent="Save changes",1600)}catch(e){err.textContent=e.message||"Could not save."}save.disabled=false};
+ q(".px").focus()}

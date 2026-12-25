@@ -13,3 +13,5 @@ screen-brightness-control>=0.23; sys_platform == "win32"
 pillow>=10.0
 sherpa-onnx>=1.10
 mediapipe>=0.10.14
+sentencepiece>=0.2
+mss>=9.0

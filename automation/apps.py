@@ -147,6 +147,10 @@ def launch(resolution: Resolution, timeout: float = 10.0, reuse=DEFAULT_REUSE) -
         time.sleep(0.15)
         new = [w for w in windows.list_windows() if w.hwnd not in before]
         if new:
+            try:
+                windows.focus(new[0].hwnd)             # Windows may open it behind the current window
+            except Exception as exc:
+                log.debug("Could not bring the new window forward: %s", exc)
             return True, f"Launched '{resolution.name}' (from {resolution.source}); window appeared: '{new[0].title}'"
     # No new window: maybe the app was already running and just came to the front.
     front = windows.foreground_hwnd()

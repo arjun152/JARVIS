@@ -15,6 +15,7 @@ DEFAULTS: dict[str, Any] = {
         "assistant_name": "JARVIS",
         "theme": "dark",
         "language": "en",
+        "phone_remote": True,           # serve the phone page on your Wi-Fi; "/phone off" turns it off
         "start_with_windows": False,
         "glyphs": "auto",               # "auto", "braille" (Windows Terminal) or "safe" (any console font)
         "performance": "auto",           # "auto" adapts to your PC, "low" is lightest, "high" is smoothest (60 fps)
@@ -29,6 +30,8 @@ DEFAULTS: dict[str, Any] = {
         "wake_word_enabled": False,     # off by default: saves CPU on low-end PCs
         "stt_engine": "cloud",           # "cloud" (Groq Whisper), "offline" (faster-whisper) or "auto"
         "stt_model": "whisper-large-v3-turbo",
+        "speech_language": "en",          # "" = detect English/Hindi/Malayalam; or force "ml", "hi", "en"
+        "multilingual": False,           # understand English, Hindi and Malayalam (cloud speech only)
         "speech_model": "tiny.en",      # offline engine model: tiny.en (fast) or base.en (more accurate)
         "input_device": "",             # "" = Windows default; or a device number / name part
         "sample_rate": 16000,
@@ -37,7 +40,8 @@ DEFAULTS: dict[str, Any] = {
         "speak_responses": True,
         "conversation_mode": True,      # stay listening between questions; no wake word needed again
         "session_idle_timeout_seconds": 0,   # 0 = never go to standby on silence; say "stand by" or tap Right Ctrl
-        "end_of_speech_silence_seconds": 0.8,  # pause that ends ONE sentence (it never ends the session)
+        "end_of_speech_silence_seconds": 0.6,  # pause that ends ONE sentence (it never ends the session)
+        "max_command_seconds": 12,      # send the command even if background noise never goes quiet
         "sleep_phrases": ["stand by", "standby", "go to sleep", "stop listening", "that's all",
                           "that is all", "goodbye jarvis", "good night jarvis", "dismissed"],
     },
@@ -66,7 +70,8 @@ DEFAULTS: dict[str, Any] = {
         "idle_hold_seconds": 3.0,       # how long the big capsule stays after JARVIS finishes
     },
     "ai": {
-        "provider": "groq",             # "groq" or "gemini"
+        "provider": "groq",              # any name in custom_providers, or groq / gemini
+        "custom_providers": {},          # services you add: /addprovider NAME ADDRESS MODEL             # "groq" or "gemini"
         "key_slots": {"groq": 1, "gemini": 1},   # which stored key is in use for each provider (/provider groq 2, or say \"switch to groq 2\")
         "model": "openai/gpt-oss-120b",
         "reasoning_effort": "low",      # "low" answers much faster than the default; "medium"/"high" think longer
@@ -92,6 +97,7 @@ DEFAULTS: dict[str, Any] = {
         "confirm_purchases": True,
         "launch_timeout_seconds": 10,
         "open_sites_in_my_chrome": True,   # "open YouTube" uses your open Chrome (new tab) instead of the separate JARVIS Chrome window
+        "youtube_in_jarvis_chrome": True,  # YouTube opens where JARVIS can search and count videos
         "reuse_running": ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"],   # opening these focuses the open window instead of starting another; [] = always start a new one
         "typing_interval_ms": 10,
         "app_aliases": {},              # e.g. {"my editor": "C:\\\\Program Files\\\\Notepad++\\\\notepad++.exe"}
@@ -110,7 +116,6 @@ _VALID_CHOICES = {
     ("general", "terminal_layout"): {"full", "dock", "window"},
     ("general", "glyphs"): {"auto", "braille", "safe"},
     ("voice", "input_mode"): {"push_to_talk", "wake_word"},
-    ("ai", "provider"): {"groq", "gemini"},
     ("ai", "reasoning_effort"): {"low", "medium", "high"},
     ("general", "performance"): {"auto", "low", "high"},
     ("voice", "stt_engine"): {"cloud", "offline", "auto"},
@@ -142,6 +147,9 @@ def validate(config: dict) -> list[str]:
     for (section, key), allowed in _VALID_CHOICES.items():
         if config[section][key] not in allowed:
             problems.append(f"{section}.{key} must be one of {sorted(allowed)}")
+    from core import providers as _providers
+    if config["ai"].get("provider", "groq") not in _providers.known(config):
+        problems.append(f"ai.provider '{config['ai']['provider']}' is not known; add it with /addprovider NAME ADDRESS MODEL")
     if not -10 <= config["voice"]["tts_rate"] <= 10:
         problems.append("voice.tts_rate must be between -10 and 10")
     if not 8000 <= config["voice"]["sample_rate"] <= 48000:
@@ -160,8 +168,8 @@ def validate(config: dict) -> list[str]:
     if not all(isinstance(k, str) and isinstance(v, str) for k, v in config["automation"]["app_aliases"].items()):
         problems.append("automation.app_aliases must map names to program paths (text)")
     for provider, slot in config["ai"]["key_slots"].items():
-        if not isinstance(slot, int) or isinstance(slot, bool) or not 1 <= slot <= 9:
-            problems.append(f"ai.key_slots.{provider} must be a whole number from 1 to 9")
+        if not isinstance(slot, int) or isinstance(slot, bool) or not 1 <= slot <= 50:
+            problems.append(f"ai.key_slots.{provider} must be a whole number from 1 to 50")
     if not 0.3 <= config["gestures"]["hold_seconds"] <= 3:
         problems.append("gestures.hold_seconds must be between 0.3 and 3")
     if not 1 <= config["gestures"]["volume_step"] <= 25:

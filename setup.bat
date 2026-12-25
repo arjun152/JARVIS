@@ -11,5 +11,7 @@ pip install -r requirements.lock
 if errorlevel 1 (echo Dependency install failed & exit /b 1)
 python -c "from openwakeword.utils import download_models; download_models(['hey_jarvis_v0.1'])"
 if errorlevel 1 (echo Wake word model download failed & exit /b 1)
+python -c "from voice.name_spotter import download; download()"
+if errorlevel 1 (echo Name wake model download failed. It will be retried when you rename the assistant.)
 echo.
 echo Setup complete. Next: run.bat --check

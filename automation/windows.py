@@ -173,6 +173,10 @@ def focus(hwnd: int) -> bool:
     user.keybd_event(0x12, 0, 0, 0)
     user.SetForegroundWindow(hwnd)
     user.keybd_event(0x12, 0, 2, 0)
+    if _wait_until(lambda: foreground_hwnd() == hwnd, 0.5):
+        return True
+    user.ShowWindow(hwnd, SW_MINIMIZE)           # last resort: restoring a minimised window brings it forward
+    user.ShowWindow(hwnd, SW_RESTORE)
     return _wait_until(lambda: foreground_hwnd() == hwnd, 1.0)
 
 

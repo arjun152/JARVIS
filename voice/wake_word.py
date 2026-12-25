@@ -13,7 +13,7 @@ CHUNK_SAMPLES = 1280  # 80 ms frames at 16 kHz (matches openWakeWord frame size)
 
 
 class WakeWordListener:
-    """Listens continuously on the microphone and fires on_wake when 'Hey Jarvis' is heard."""
+    """Listens continuously on the microphone and fires on_wake when 'Hey <name>' is heard."""
 
     def __init__(
         self,
@@ -22,7 +22,11 @@ class WakeWordListener:
         threshold: float = 0.4,
         cooldown_sec: float = 1.0,
         paused_check: Optional[Callable[[], bool]] = None,
+        name_getter: Optional[Callable[[], str]] = None,
     ):
+        self.name_getter = name_getter or (lambda: "JARVIS")
+        self._spotter = None
+        self._loaded_name: Optional[str] = None
         self.on_wake = on_wake
         self.device = device
         self.threshold = float(threshold)
@@ -53,6 +57,20 @@ class WakeWordListener:
         log.info("Wake word engine initialized with %s", self.backend)
         return True
 
+    def _load_for(self, name: str) -> bool:
+        """Listen for "Hey <name>" only. JARVIS uses openWakeWord; other names use the name spotter."""
+        self._loaded_name, self._spotter, self._oww_model = name, None, None
+        if name.upper() == "JARVIS":
+            return self._load_openwakeword()
+        try:
+            from voice.name_spotter import NameSpotter
+            self._spotter = NameSpotter(name)
+        except Exception as exc:
+            log.warning("Could not set up the wake phrase 'Hey %s': %s", name, exc)
+            return False
+        self.backend = f"name-spotter:{name}"
+        return True
+
     @property
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive())
@@ -61,7 +79,7 @@ class WakeWordListener:
         if self._thread and self._thread.is_alive():
             return
         self._stop_event.clear()
-        if not self._load_openwakeword():
+        if not self._load_for(self.name_getter()):
             log.warning("Wake word is off. Run setup.bat to install it.")
             return
         self._thread = threading.Thread(target=self._listen_loop, name="WakeWordLoop", daemon=True)
@@ -109,15 +127,25 @@ class WakeWordListener:
                     if self._stop_event.is_set():
                         break
 
+                    name = self.name_getter()
+                    if name != self._loaded_name:       # renamed: switch to the new phrase at once
+                        self._load_for(name)
+                        was_paused = False
+                    if self._spotter is None and self._oww_model is None:
+                        continue                        # phrase unavailable: stay silent, never fall back
+
                     if self.paused_check and self.paused_check():
                         was_paused = True
                         continue
-                    if was_paused:
-                        self._oww_model.reset()     # forget audio heard before the pause
+                    if was_paused:                      # forget audio heard before the pause
+                        (self._spotter or self._oww_model).reset()
                         was_paused = False
 
-                    scores = self._oww_model.predict(np.frombuffer(bytes(raw), dtype=np.int16))
-                    score = float(scores.get(self._model_name, 0.0))
+                    if self._spotter is not None:
+                        score = 1.0 if self._spotter.heard(bytes(raw)) else 0.0
+                    else:
+                        scores = self._oww_model.predict(np.frombuffer(bytes(raw), dtype=np.int16))
+                        score = float(scores.get(self._model_name, 0.0))
                     now = time.monotonic()
                     if score >= self.threshold and self._can_trigger(now):
                         log.info("Wake word detected (score=%.2f)", score)

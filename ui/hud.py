@@ -225,7 +225,7 @@ class HudState:
                 self.session_started = now
                 self.say("SYS", "Conversation open. Say 'stand by' or tap Right Ctrl to end.", TXT2)
             else:
-                self.say("SYS", "Standing by. Say 'Hey Jarvis' or tap Right Ctrl.", TXT2)
+                self.say("SYS", "Standing by. Say your wake phrase or tap Right Ctrl.", TXT2)
         elif kind == "wake":
             self.pulses.append((now, WHITE))
 

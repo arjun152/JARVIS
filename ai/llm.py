@@ -2,12 +2,16 @@
 spare models, and backup providers (Gemini, a local Ollama model, anything OpenAI-compatible) that
 take over when the main one is down, rate-limited or has retired the model. Everything about which
 model and provider to use comes from config.json, never from this file."""
+import copy
 import json
 import logging
 import time
+import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 
+from core import providers
 from core import secrets
 
 log = logging.getLogger(__name__)
@@ -20,6 +24,7 @@ class LLMError(RuntimeError):
     def __init__(self, message: str, code: int | None = None, body: str = ""):
         super().__init__(message)
         self.code, self.body = code, body
+        self.retry_after: float | None = None
 
 
 def _model_gone(exc: "LLMError") -> bool:
@@ -34,7 +39,9 @@ def _model_gone(exc: "LLMError") -> bool:
 
 def _should_fall_back(exc: "LLMError") -> bool:
     """Problems another provider could fix: network, keys, limits, outages, a retired model."""
-    if exc.code is None or exc.code in (401, 403, 404, 408, 413, 429):
+    if exc.code == 400 and ("api key" in exc.body.lower() or "api_key" in exc.body.lower()):
+        return True                                    # Gemini reports a bad key as 400
+    if exc.code is None or exc.code in (401, 402, 403, 404, 408, 413, 429):
         return True
     return exc.code >= 500 or _model_gone(exc)
 
@@ -63,7 +70,7 @@ class GroqClient:
         self.fallback_models = list(fallback_models or [])
         self.backups = list(backups or [])
         self.cooldown = cooldown
-        self._down_until = 0.0
+        self._down: dict = {}                # (address, key) -> time until which it is tried last
         self.last_used = provider            # which provider answered last (shown in logs / status)
         self.model = model
         self._key = api_key
@@ -115,43 +122,94 @@ class GroqClient:
              model: str | None = None, extra: dict | None = None) -> dict:
         """Send a conversation; returns the assistant message dict (content and/or tool_calls).
         A call that names its own model (screen vision) stays on this provider."""
-        chain = [self] if model else [self] + self.backups
+        chain = [self] if model else [self] + [b for b in self.backups
+                                             if b.opener is not urllib.request.urlopen or _listening(b.url)]
+        candidates = [c for client in chain for c in self._every_key(client)]
         now = time.monotonic()
-        ready = [c for c in chain if c._down_until <= now] or chain
+        ready = sorted(candidates, key=lambda c: self._down.get(_slot_id(c), 0) > now)   # paused ones go last, never dropped
+        long_job = (max_tokens or 0) > 1000
         failed: list[tuple[str, LLMError]] = []
+        unreachable: set[str] = set()                  # servers that are down: their other keys would fail too
         for i, client in enumerate(ready):
+            if client.url in unreachable:
+                continue
+            if i < len(ready) - 1:                     # something else can take over: don't wait or retry
+                client.retries = 1
+                if not long_job and not _local(client.url):
+                    client.timeout = min(client.timeout, QUICK_TIMEOUT)
+            before = client.model
+            key_id = _slot_id(client)
             try:
                 message = client._chat_with_spares(messages, tools, max_tokens, effort, model, extra)
+                self._down.pop(key_id, None)
                 if client.provider != self.last_used:
                     log.warning("Now using %s (%s)", client.provider, client.model)
                 self.last_used = client.provider
+                if client.model != before and client.key_name == self.key_name:
+                    self.model = client.model          # remember a retired model's replacement
                 return message
             except LLMError as exc:
                 failed.append((client.provider, exc))
-                if i == len(ready) - 1 or not _should_fall_back(exc):
+                if not _should_fall_back(exc):
                     if len(failed) == 1:
                         raise
-                    # Say what went wrong with EVERY provider, not only the last one (a refused connection
-                    # to an unused local model hides the real problem with the main one).
-                    summary = " | ".join(f"{name}: {str(err)[:150]}" for name, err in failed)
-                    raise LLMError(f"No AI provider answered. {summary}", failed[0][1].code, failed[0][1].body) from exc
-                client._down_until = time.monotonic() + (self.cooldown if exc.code in (None, 429) or (exc.code or 0) >= 500 else 600)
-                log.warning("%s failed (%s); trying %s", client.provider, exc, ready[i + 1].provider)
-        raise LLMError("No AI provider answered.")
+                    break
+                network = exc.code is None and bool(client._current_key_value() or not client.key_name)
+                if network or (exc.code or 0) >= 500:
+                    unreachable.add(client.url)
+                if exc.code == 429:
+                    pause = exc.retry_after or self.cooldown
+                elif exc.code is None or exc.code >= 500 or exc.code == 408:
+                    pause = 10.0
+                else:
+                    pause = 600.0                      # bad or used-up key
+                self._down[key_id] = time.monotonic() + pause
+                log.warning("%s failed (%s); trying the next one", client.key_name or client.provider, exc)
+        if len(failed) == 1:
+            raise failed[0][1]
+        # one line per provider, so ten bad keys don't become a wall of text
+        first: dict[str, LLMError] = {}
+        for name, err in failed:
+            first.setdefault(name, err)
+        summary = " | ".join(f"{name}: {str(err)[:150]}" for name, err in first.items())
+        lead = failed[0][1]
+        raise LLMError(f"No AI provider answered. {summary}", lead.code, lead.body)
+
+    def _every_key(self, client: "GroqClient") -> list["GroqClient"]:
+        """One copy of `client` for each key stored for its provider, the chosen key first."""
+        spare = copy.copy(client)
+        spare.backups = []
+        if _local(client.url) and client.opener is urllib.request.urlopen:
+            spare.model = _installed_model(client.url, client.model)
+        if client._key or not client.key_name or client.key_name.split("~")[0] != client.provider:
+            return [spare]
+        names = [secrets.key_name(client.provider, n) for n in secrets.slots_with_keys(client.provider)]
+        if not names:
+            return [spare]
+        names.sort(key=lambda n: n != client.key_name)
+        out = []
+        for name in names:
+            one = copy.copy(spare)
+            one.key_name = name
+            out.append(one)
+        return out
 
     def _chat_with_spares(self, messages, tools, max_tokens, effort, model, extra) -> dict:
         """Try this provider's model, then its spare models if the model has been retired."""
         models = [model or self.model] + ([] if model else [m for m in self.fallback_models if m != self.model])
+        limited = False
         for i, name in enumerate(models):
             try:
                 message = self._request(messages, tools, max_tokens, effort, name, extra)
-                if i and not model:
+                if i and not model and not limited:
                     log.warning("Model %s is gone; switched to %s", models[0], name)
                     self.model = name
                 return message
             except LLMError as exc:
-                if i == len(models) - 1 or not _model_gone(exc):
+                # each model has its own free limit, so a busy one can be covered by the next
+                if i == len(models) - 1 or not (_model_gone(exc) or exc.code == 429):
                     raise
+                limited = limited or exc.code == 429
         raise LLMError("No model answered.")
 
     def _request(self, messages: list[dict], tools: list[dict] | None,
@@ -209,7 +267,7 @@ class GroqClient:
                         parts.append(f"req_left={rem_reqs}")
                     self._record_status(used_key, "limited", " · ".join(parts))
 
-                if exc.code in (429, 500, 502, 503, 504) and attempt < self.retries:
+                if exc.code in (429, 500, 502, 503, 504) and attempt < self.retries and not (exc.code == 429 and self.backups):
                     header_wait = 0.0
                     if exc.headers and exc.headers.get("Retry-After"):
                         try:
@@ -223,11 +281,16 @@ class GroqClient:
                     self.sleep(wait)
                     continue
                 if exc.code == 429:
-                    raise LLMError(
+                    limit = LLMError(
                         f"{self.provider.title()} rate limit hit (429). Switch key in Settings or wait a few seconds.",
                         429,
                         text,
                     )
+                    try:
+                        limit.retry_after = float(exc.headers.get("Retry-After")) if exc.headers else None
+                    except (TypeError, ValueError):
+                        pass
+                    raise limit
                 self._record_status(used_key, "error", f"HTTP {exc.code}")
                 raise LLMError(f"{self.provider.title()} returned HTTP {exc.code}: {text[:300]}", exc.code, text)
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -285,6 +348,41 @@ class GroqClient:
         return system_msgs + kept
 
 
+QUICK_TIMEOUT = 6.0          # seconds one key gets to answer while another is still waiting its turn
+
+
+def _local(url: str) -> bool:
+    return urllib.parse.urlparse(url).hostname in ("localhost", "127.0.0.1")
+
+
+def _slot_id(client: "GroqClient") -> tuple:
+    return client.url, client._current_key_value() or client.provider
+
+
+def _installed_model(url: str, wanted: str) -> str:
+    """The configured Ollama model if it is installed, otherwise any installed one (llama, mistral ...)."""
+    parts = urllib.parse.urlparse(url)
+    try:
+        with urllib.request.urlopen(f"{parts.scheme}://{parts.netloc}/api/tags", timeout=0.5) as response:
+            names = [m["name"] for m in json.loads(response.read().decode("utf-8"))["models"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return wanted
+    names = [n for n in names if "embed" not in n]
+    return wanted if wanted in names or not names else names[0]
+
+
+def _listening(url: str) -> bool:
+    """False for a model on this PC (e.g. Ollama) that is not running, so it never hides the real error."""
+    parts = urllib.parse.urlparse(url)
+    if parts.hostname not in ("localhost", "127.0.0.1"):
+        return True
+    try:
+        with socket.create_connection((parts.hostname, parts.port or 80), timeout=0.2):
+            return True
+    except OSError:
+        return False
+
+
 ChatClient = GroqClient
 
 
@@ -303,6 +401,9 @@ def _backup_entry(ai: dict, name: str) -> dict | None:
 def provider_model(cfg: dict, name: str) -> str:
     """The model name currently set for one provider."""
     ai = cfg["ai"]
+    custom = providers.entry(cfg, name)
+    if custom is not None:
+        return custom["model"]
     if name == "groq":
         return ai["model"]
     entry = _backup_entry(ai, "gemini") or {}
@@ -311,6 +412,10 @@ def provider_model(cfg: dict, name: str) -> str:
 
 def set_provider_model(cfg: dict, name: str, model: str) -> None:
     ai = cfg["ai"]
+    custom = providers.entry(cfg, name)
+    if custom is not None:
+        custom["model"] = model
+        return
     if name == "groq":
         ai["model"] = model
         return
@@ -323,7 +428,7 @@ def set_provider_model(cfg: dict, name: str, model: str) -> None:
 
 def _key_for(entry_name: str, configured: str | None) -> str | None:
     """Providers with stored keys use whichever key slot is active; anything else keeps its configured key name."""
-    if entry_name in PROVIDERS:
+    if entry_name in PROVIDERS or configured == entry_name:
         return secrets.active_name(entry_name)
     return configured or None
 
@@ -340,14 +445,29 @@ def build_client(cfg: dict, retries: int = 5) -> GroqClient:
     ai = cfg["ai"]
     secrets.use_slots(ai.get("key_slots"))
     main_name = ai.get("provider", "groq")
+    extra = []
+    if secrets.get_key("openrouter") and "openrouter" not in providers.custom(cfg):                  # optional third free service
+        extra.append({"name": "openrouter", "enabled": True, "key": "openrouter", "model": "openrouter/free",
+                      "timeout": 20, "url": "https://openrouter.ai/api/v1/chat/completions"})
     cooldown = float(ai.get("backup_cooldown_seconds", 60))
     backups = []
-    for entry in ai.get("backups", []):
+    for entry in extra + ai.get("backups", []):
         if not isinstance(entry, dict) or not entry.get("enabled", True) or not entry.get("url") or not entry.get("model"):
             continue
-        if main_name == "gemini" and entry.get("name") == "gemini":
+        if main_name != "groq" and entry.get("name") == main_name:
             continue                                   # it is the main client now
         backups.append(_backup_client(entry))
+    for name, spec in providers.custom(cfg).items():     # every service you added also takes over
+        if name != main_name and all(b.provider != name for b in backups):
+            backups.append(_backup_client({"name": name, "key": name, **spec}))
+    backups.sort(key=lambda b: _local(b.url))            # the model on this PC is the last resort
+    custom = providers.entry(cfg, main_name)
+    if custom is not None:                             # a service you added by name is the main AI
+        groq = GroqClient(ai["model"], fallback_models=ai.get("fallback_models", []), retries=1,
+                          key_name=secrets.active_name("groq"), effort=ai.get("reasoning_effort"))
+        return GroqClient(custom["model"], url=custom["url"], provider=main_name,
+                          key_name=secrets.active_name(main_name), timeout=float(custom.get("timeout", 30)),
+                          retries=min(retries, 2), backups=[groq] + backups, cooldown=cooldown)
     if main_name == "gemini":
         entry = _backup_entry(ai, "gemini") or {}
         groq = GroqClient(ai["model"], fallback_models=ai.get("fallback_models", []), retries=1,
@@ -368,4 +488,4 @@ def switch_client(client: GroqClient, cfg: dict) -> None:
                   "timeout", "retries", "last_used", "effort"):
         setattr(client, field, getattr(fresh, field))
     client._key = None
-    client._down_until = 0.0
+    client._down.clear()

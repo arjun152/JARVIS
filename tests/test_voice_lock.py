@@ -162,7 +162,7 @@ class ShortcutTests(unittest.TestCase):
         root = Path("C:/jarvis/jarvis")
         text = shortcut.script(root, "C:/jarvis/jarvis/.venv/Scripts/python.exe")
         self.assertIn("--app", text)
-        self.assertIn("jarvis.ico", text)
+        self.assertIn("jarvis_inverted.ico", text)
         self.assertIn("GetFolderPath('Desktop')", text)
         self.assertIn("GetFolderPath('Programs')", text)
 

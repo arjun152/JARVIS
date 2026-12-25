@@ -19,9 +19,9 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(p.should_show("idle", False, 0))
         self.assertFalse(p.should_show("thinking", False, 1))         # a typed command: no pill
 
-    def test_wake_word_shows_the_pill_and_minimises(self):
+    def test_wake_word_shows_the_pill_and_keeps_the_window(self):
         p, _ = policy()
-        self.assertTrue(p.voice_start("wake", 10.0))                   # True = minimise the window
+        self.assertFalse(p.voice_start("wake", 10.0))                  # False = leave the window alone
         self.assertTrue(p.should_show("listening", False, 10.1))
 
     def test_hotkey_minimises_but_does_not_show_the_pill_by_default(self):
@@ -132,9 +132,9 @@ class AppWindowTests(unittest.TestCase):
         self.assertFalse(self.frame("speaking"))
         self.assertEqual(self.minimised, [])
 
-    def test_hey_jarvis_minimises_and_shows_the_pill(self):
+    def test_hey_jarvis_shows_the_pill_without_minimising(self):
         self.app.handle_event("wake", True)
-        self.assertEqual(self.minimised, [1234])
+        self.assertEqual(self.minimised, [])
         self.assertTrue(self.frame("listening"))
 
     def test_right_ctrl_minimises_without_a_pill(self):

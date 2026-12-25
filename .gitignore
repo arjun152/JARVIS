@@ -146,3 +146,12 @@ jarvis_ui_state.json
 results.txt
 test-log.txt
 run*.txt
+
+# Phone passcode
+phone_code.txt
+
+tokens.json
+phones.json
+paired_phones.json*
+relay.json
+*.backup
