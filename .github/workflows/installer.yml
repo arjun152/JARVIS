@@ -1,0 +1,43 @@
+name: Windows installer
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.lock
+      - run: python -m pip install pyautogui cryptography "qrcode[pil]" pyinstaller==6.11.1
+      - run: python -c "from openwakeword.utils import download_models; download_models(['hey_jarvis_v0.1'])"
+      - run: pyinstaller packaging/jarvis.spec --noconfirm
+      - name: Check the packaged program
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\JARVIS\JARVIS.exe -ArgumentList '--selftest' -PassThru -Wait
+          Get-Content "$env:APPDATA\Jarvis\launcher.log" -ErrorAction SilentlyContinue
+          exit $p.ExitCode
+      - name: Make the setup file
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.0' }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" packaging\installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Setup
+          path: dist/JARVIS-Setup.exe
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/JARVIS-Setup.exe --title "JARVIS ${{ github.ref_name }}" --generate-notes

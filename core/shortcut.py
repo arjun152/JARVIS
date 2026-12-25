@@ -31,6 +31,8 @@ def ensure(root: Path | None = None) -> tuple[bool, str]:
     """Create (or refresh) the shortcuts. Returns (ok, message)."""
     if os.name != "nt":
         return False, "Shortcuts are only made on Windows."
+    if getattr(sys, "frozen", False):          # installed with JARVIS-Setup.exe, which makes the shortcuts
+        return True, "The installer already made the shortcuts."
     root = root or Path(__file__).resolve().parent.parent
     if not (root / "assets" / "jarvis.ico").exists():
         return False, "The icon file is missing (assets/jarvis.ico)."
