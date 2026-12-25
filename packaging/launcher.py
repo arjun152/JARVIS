@@ -22,6 +22,11 @@ def _log_output() -> None:
 def selftest() -> int:
     """Used by the build: every part of JARVIS must import inside the packaged program."""
     failed = 0
+    try:  # first, so a broken NumPy reports its real error
+        importlib.import_module("numpy")
+    except Exception as exc:
+        print(f"FAILED numpy: {exc!r}")
+        return 1
     for package in PACKAGES:
         root = importlib.import_module(package)
         for found in pkgutil.walk_packages(root.__path__, package + "."):

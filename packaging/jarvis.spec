@@ -16,7 +16,7 @@ binaries = []
 hidden = ["main", "keyring.backends.Windows", "pyautogui"]
 for package in ("ai", "automation", "browser", "core", "gesture", "remote", "skills", "ui", "voice"):
     hidden += collect_submodules(package)
-for library in ("openwakeword", "sherpa_onnx", "mediapipe", "sounddevice", "_sounddevice_data", "playwright",
+for library in ("numpy", "openwakeword", "sherpa_onnx", "mediapipe", "sounddevice", "_sounddevice_data", "playwright",
                 "edge_tts", "textual", "rich", "comtypes", "uiautomation", "pycaw",
                 "screen_brightness_control", "qrcode", "cryptography"):
     d, b, h = collect_all(library)
