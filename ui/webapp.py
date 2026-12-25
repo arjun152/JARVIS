@@ -576,6 +576,16 @@ class WebApp:
                 self.open_panel = "voice"
                 state = "on" if gate.active() else "off" if gate.enrolled() else "not set up"
                 self.line(f"Voice lock: {state}. Opened the VOICE panel. (/voice on|off|clear|threshold X)")
+        elif low == "/light" or low.startswith("/light "):
+            general = cfg.setdefault("general", {})
+            arg = low[6:].strip() or ("off" if general.get("performance") == "low" else "on")
+            if arg in ("on", "off"):
+                general["performance"] = "low" if arg == "on" else "auto"
+                config_mod.save(cfg)
+                self.line("Light mode is on: fewer animations, less CPU. Type /light off to undo." if arg == "on"
+                          else "Light mode is off.", "SYS", hud.GREEN)
+            else:
+                self.line("Usage: /light on | off")
         elif low.startswith("/perf"):
             arg = low[5:].strip()
             if arg in ("auto", "low", "high"):

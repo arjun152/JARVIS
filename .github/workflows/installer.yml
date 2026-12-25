@@ -19,6 +19,14 @@ jobs:
       - run: python -m pip install -r requirements.lock
       - run: python -m pip install pyautogui cryptography "qrcode[pil]" pyinstaller==6.16.0
       - run: python -c "from openwakeword.utils import download_models; download_models(['hey_jarvis_v0.1'])"
+      - name: Stamp the version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          $f = "ui/web/app.js"
+          $t = [IO.File]::ReadAllText($f).Replace('APP_VERSION="dev"', "APP_VERSION=`"$v`"")
+          [IO.File]::WriteAllText($f, $t)
       - run: pyinstaller packaging/jarvis.spec --noconfirm
       - name: Check the packaged program
         shell: pwsh

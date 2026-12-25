@@ -937,6 +937,7 @@ function frameGap() {                                                  // ms bet
 function governor(costMs) {
   G.cost = lerp(G.cost, costMs, .08);
   const mode = S ? S.perf : "auto";
+  document.body.classList.toggle("lite", mode === "low");
   if (mode === "low") G.lvl = 2; else if (mode === "high") G.lvl = 0;
   else if (++frames % 30 === 0) {
     if (G.cost > 9 && G.lvl < 3) G.lvl++; else if (G.cost < 3.5 && G.lvl > 1) G.lvl--;     // lighten when it costs too much, restore when cheap
@@ -1106,7 +1107,7 @@ tag:'<g class="i-swing"><path d="M3 4h8l10 10-7 7L4 11z"/><circle cx="8" cy="9" 
 phone:'<g class="i-float"><rect x="7" y="2" width="10" height="20" rx="2.500"/><path d="M11 18h2"/></g>'};
 const HELP=[["AI and keys",[["/keys","Open AI Core to add, switch or remove keys"],["/key groq 2","Opens the same panel to manage that key"],["/delkey groq 2","Delete saved key number 2 for Groq"],["/provider groq 2","Choose which AI service and key JARVIS uses"],["/model NAME","Change the AI model, for speed or quality"]]],
 ["Voice",[["/stt offline|cloud|auto","Where your speech is turned into text"],["/interrupt on|off","Talk over JARVIS to stop it"],["/conversation","Keep listening for a back-and-forth chat"],["/followup","Listen for a follow-up after a reply"],["/idle SECONDS","How long it waits before ending a session"],["/pause SECONDS","Silence that means you have finished speaking"],["/voice","Voice lock, so it responds to your voice"]]],
-["App and devices",[["/phone on|off","Allow or stop phone control"],["/capsule on|off","Show or hide the small floating capsule"],["/camera on|off","Hand gesture control through the camera"],["/perf auto|low|high","Balance smoothness against processor use"],["/name NAME","Rename your assistant"],["/signin","Sign in to Google in the JARVIS browser"],["/shortcut","Create the desktop shortcut again"],["/clear","Clear the activity log"]]]];
+["App and devices",[["/phone on|off","Allow or stop phone control"],["/capsule on|off","Show or hide the small floating capsule"],["/camera on|off","Hand gesture control through the camera"],["/light on|off","Lighter app for low-end laptops"],["/light on|off","Light mode for low-end PCs: fewer animations, less CPU"],["/perf auto|low|high","Balance smoothness against processor use"],["/name NAME","Rename your assistant"],["/signin","Sign in to Google in the JARVIS browser"],["/shortcut","Create the desktop shortcut again"],["/clear","Clear the activity log"]]]];
 function openHelp(){if(document.getElementById("help"))return;const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e};
  const fill=t=>t.replace("{wake}",wakePhrase()),before=document.activeElement;
  const wrap=el("div"),box=el("div","hbox"),head=el("header"),x=el("button","hx","Close"),body=el("div","hbody");wrap.id="help";box.setAttribute("role","dialog");box.setAttribute("aria-label","Help");
@@ -1122,6 +1123,7 @@ function openHelp(){if(document.getElementById("help"))return;const el=(t,c,x)=>
  const keys=more("Keyboard shortcuts");keys.append($("helpModal").querySelector(".keys-list").cloneNode(true));
  const all=more("All typed commands");
  for(const[name,rows]of HELP){all.append(el("h3","",name));for(const[c,d]of rows){const b=el("button","hrow");b.append(el("code","",c),el("span","",d));b.onclick=()=>{close();const i=$("cmd");i.value=c.replace(/ (NAME|SECONDS)$/," ").replace(/ \S*\|\S*$/," ");i.focus()};all.append(b)}}
+ const tour=el("button","hgo","Take the tour");tour.onclick=()=>{close();window.startTour()};body.prepend(tour);
  box.append(head,body);wrap.append(box);document.body.append(wrap);
  const key=e=>{if(e.key==="Escape")close()};function close(){wrap.remove();removeEventListener("keydown",key);before?.focus?.()}
  x.onclick=close;wrap.onclick=e=>{if(e.target===wrap)close()};addEventListener("keydown",key);x.focus()}
@@ -1158,7 +1160,7 @@ window.jarvisAccount=new Promise(done=>{
  name.oninput=sync;q("aok").onchange=sync;q("aback").onclick=()=>{step=1;q("aerr").textContent="";sync()};
  q("afile").onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{const c=document.createElement("canvas"),m=Math.min(im.width,im.height);c.width=c.height=160;c.getContext("2d").drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,160,160);photo=c.toDataURL("image/jpeg",.75);showPic(q("apic"),photo);w.querySelectorAll("#afaces button").forEach(b=>b.classList.remove("sel"));URL.revokeObjectURL(im.src)};im.onerror=()=>q("aerr").textContent="That picture could not be read.";im.src=URL.createObjectURL(f)};
  next.onclick=async()=>{const m=q("amail");if(step===1){if(!m.checkValidity()){q("aerr").textContent="Check the email address.";return}q("aerr").textContent="";step=2;return sync()}
-  next.disabled=true;try{const r=await api("/api/account",{name:name.value,nickname:q("anick").value,email:m.value,role:q("arole").value,photo,accepted:true});if(!r.account)throw new Error(r.error);window.setProfile(r.account);w.classList.add("out");setTimeout(()=>{w.remove();done()},500)}catch(e){q("aerr").textContent=e.message||"Could not save. Try again.";next.disabled=false}};
+  next.disabled=true;try{const r=await api("/api/account",{name:name.value,nickname:q("anick").value,email:m.value,role:q("arole").value,photo,accepted:true});if(!r.account)throw new Error(r.error);window.setProfile(r.account);w.classList.add("out");setTimeout(()=>{w.remove();window.startTour().then(done)},500)}catch(e){q("aerr").textContent=e.message||"Could not save. Try again.";next.disabled=false}};
  w.addEventListener("keydown",e=>{e.stopPropagation();if(e.key==="Enter"&&e.target.tagName==="INPUT"&&!next.disabled)next.click()});sync();name.focus()}
 });
 
@@ -1197,3 +1199,59 @@ function profilePanel(a){if(document.getElementById("prof"))return;let photo=a.p
  const close=()=>{w.classList.add("out");setTimeout(()=>w.remove(),350)};q(".px").onclick=close;w.onclick=e=>{if(e.target===w)close()};w.onkeydown=e=>{e.stopPropagation();if(e.key==="Escape")close()};
  const save=q(".psave");save.onclick=async()=>{const d={photo,accepted:true};w.querySelectorAll("[data-k]").forEach(i=>d[i.dataset.k]=i.value);save.disabled=true;err.textContent="";try{const r=await api("/api/account",d);if(!r.account)throw new Error(r.error);a=r.account;head(a);window.setProfile(a);save.textContent="Saved ✓";setTimeout(()=>save.textContent="Save changes",1600)}catch(e){err.textContent=e.message||"Could not save."}save.disabled=false};
  q(".px").focus()}
+
+/* ---------------- welcome tour: after sign-up, and again from Help */
+window.startTour=()=>new Promise(done=>{
+ if(document.getElementById("tour"))return done();
+ window.revealHome();
+ const wake=wakePhrase();
+ /* [what to highlight, title, text] */
+ const STEPS=[
+  [null,"Welcome to JARVIS","A one-minute tour of what each part does. You can skip it and replay it later from Help."],
+  ['.key[data-k="ai"]',"First, add your API key","JARVIS needs your own AI key to understand you. Create a free one at console.groq.com, then open AI (F4), paste it and press Store. Keep your key private."],
+  ["#cmdForm","Give a command","Type here and press Enter, press the mic, tap Right Ctrl, or say “"+wake+"”. Try “Open YouTube”. Web tasks need Google Chrome."],
+  ["#cmdForm","Performance mode","Type /perf low here if JARVIS feels slow on your PC, /perf high for smoother visuals, or /perf auto to let it decide."],
+  [".col.left","Transcript and activity","What you said, what JARVIS replied and what it did recently."],
+  [".col.right","Status and system","Shows whether JARVIS is ready, which AI it uses, and your PC’s CPU, memory, volume and brightness."],
+  ["#cmdForm","Slow PC? Use light mode","Type /light on here and press Enter. It cuts animations so JARVIS uses less processor. /light off turns them back on."],
+  ['.key[data-k="voice"]',"Voice","Choose how JARVIS sounds, rename it, or set up voice lock."],
+  ['.key[data-k="camera"]',"Hands","Control your PC with hand gestures through a camera."],
+  [".keys","Toolbar","Stop halts a task, Pill shows a small floating control, Clear empties the transcript and Exit closes JARVIS. Phone shows a paired phone’s screen."],
+  ["#helpBtn","Help","Shortcuts, typed commands and this tour are here."]];
+ const w=document.createElement("div");w.id="tour";w.setAttribute("role","dialog");w.setAttribute("aria-label","Welcome tour");
+ w.innerHTML='<style>#tour{position:fixed;inset:0;z-index:999;font:14px/1.55 "Segoe UI Variable","Segoe UI",system-ui,sans-serif}#tour .tspot{position:fixed;border:1.5px solid #f5f4f0;border-radius:16px;box-shadow:0 0 0 200vmax #08090acc,0 0 0 5px #f5f4f01f;transition:all .45s cubic-bezier(.2,.8,.2,1);pointer-events:none}#tour .tcard{position:fixed;width:min(360px,calc(100vw - 32px));box-sizing:border-box;border-radius:20px;overflow:hidden;background:#1d1e20;color:#f5f4f0;border:1px solid #ffffff24;box-shadow:0 24px 60px #000a;transition:left .45s cubic-bezier(.2,.8,.2,1),top .45s cubic-bezier(.2,.8,.2,1);animation:tin .35s ease both}@keyframes tin{from{opacity:0;transform:translateY(8px)}}#tour .tbar{height:3px;background:#ffffff14}#tour .tbar i{display:block;height:100%;background:#f5f4f0;transition:width .35s}#tour .tbody{padding:1.3rem 1.4rem 1.2rem}#tour header{display:flex;justify-content:space-between;align-items:center}#tour .ticon{width:2.5rem;height:2.5rem;border-radius:12px;background:#ffffff10;border:1px solid #ffffff1c;display:grid;place-items:center}#tour .ticon svg{width:1.3rem;height:1.3rem;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#tour small{color:#8b8a86;font-size:.75rem;letter-spacing:.1em;text-transform:uppercase}#tour h3{margin:1rem 0 .4rem;font-size:1.15rem;font-weight:600}#tour p{margin:0 0 1.3rem;color:#b7b6b1;min-height:3.1em}#tour footer{display:flex;gap:.5rem;align-items:center}#tour button{font:inherit;font-weight:600;white-space:nowrap;padding:.5rem 1rem;border-radius:10px;border:1px solid #ffffff24;background:none;color:inherit;cursor:pointer}#tour button:hover{background:#ffffff12}#tour button:focus-visible{outline:2px solid #f5f4f0;outline-offset:2px}#tour .tskip{border:0;padding-left:0;color:#8b8a86;margin-right:auto}#tour .tskip:hover{background:none;color:#f5f4f0}#tour .tnext{background:#f5f4f0;color:#141517;border-color:#f5f4f0}#tour .tnext:hover{background:#fff}@media(prefers-reduced-motion:reduce){#tour *{transition:none!important;animation:none!important}}</style><div class="tspot"></div><div class="tcard"><div class="tbar"><i></i></div><div class="tbody"><header><span class="ticon"></span><small></small></header><h3></h3><p aria-live="polite"></p><footer><button class="tskip">Skip tour</button><button class="tback">Back</button><button class="tnext">Next</button></footer></div></div>';
+ document.body.append(w);
+ const q=s=>w.querySelector(s),spot=q(".tspot"),card=q(".tcard");let i=0;
+ const place=()=>{const el=STEPS[i][0]&&document.querySelector(STEPS[i][0]),r=el&&el.getBoundingClientRect(),c=card.getBoundingClientRect(),W=innerWidth,H=innerHeight,g=14,fit=(v,m)=>Math.max(g,Math.min(v,m-g));
+  if(!r||!r.width){Object.assign(spot.style,{left:"50%",top:"50%",width:"0px",height:"0px",opacity:"1",borderColor:"transparent"});card.style.left=(W-c.width)/2+"px";card.style.top=(H-c.height)/2+"px";return}
+  const t=Math.max(4,r.top-6),l=Math.max(4,r.left-6);
+  Object.assign(spot.style,{left:l+"px",top:t+"px",width:Math.min(W-l-4,r.width+12)+"px",height:Math.min(H-t-4,r.height+12)+"px",borderColor:"#f5f4f0"});
+  let x=r.left+r.width/2-c.width/2,y;
+  if(r.bottom+g+c.height<H)y=r.bottom+g;else if(r.top-g-c.height>0)y=r.top-g-c.height;else{y=(H-c.height)/2;x=r.left>W/2?r.left-c.width-g:r.right+g}
+  card.style.left=fit(x,W-c.width)+"px";card.style.top=fit(y,H-c.height)+"px"};
+ const show=()=>{const[,h,t]=STEPS[i];q(".ticon").innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ICONS[["bolt","key","bolt","wave","tag","bolt","bolt","wave","phone","bolt","tag"][i]]+"</svg>";q(".tbar i").style.width=(i+1)/STEPS.length*100+"%";q("small").textContent="Step "+(i+1)+" of "+STEPS.length;q("h3").textContent=h;q("p").textContent=t;q(".tback").hidden=!i;q(".tnext").textContent=i===STEPS.length-1?"Add my key":"Next";place();q(".tnext").focus()};
+ const end=(addKey)=>{w.remove();removeEventListener("keydown",key,true);removeEventListener("resize",place);
+  if(!addKey)return done();
+  openAi();const m=$("aiModal"),wait=()=>m.classList.contains("open")?setTimeout(wait,300):done();setTimeout(wait,300)};
+ const key=e=>{e.stopImmediatePropagation();if(e.key==="Escape")end();else if(e.key==="ArrowRight"&&i<STEPS.length-1){i++;show()}else if(e.key==="ArrowLeft"&&i){i--;show()}else if(/^F\d+$/.test(e.key))e.preventDefault()};
+ addEventListener("keydown",key,true);addEventListener("resize",place);
+ q(".tskip").onclick=()=>end();q(".tback").onclick=()=>{i--;show()};q(".tnext").onclick=()=>{if(i===STEPS.length-1)return end(true);i++;show()};
+ setTimeout(show,450);
+});
+
+/* ---------------- update notice: compares this build with the latest GitHub release */
+{const APP_VERSION="dev",   // the installer build writes the tag number here
+  SITE="https://jarvisconnect.vercel.app/",LATEST="https://api.github.com/repos/arjun152/JARVIS/releases/latest";
+ const newer=(a,b)=>a.localeCompare(b,undefined,{numeric:true})>0;
+ const check=async()=>{if(APP_VERSION==="dev"||document.getElementById("upd"))return;
+  try{const r=await fetch(LATEST,{cache:"no-store"});if(!r.ok)return;const v=String((await r.json()).tag_name||"").replace(/^v/,"");
+   if(!v||!newer(v,APP_VERSION))return;
+   const w=document.createElement("div");w.id="upd";w.setAttribute("role","status");
+   w.style.cssText='position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:950;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 18px;border-radius:14px;background:#202123;color:#f5f4f0;border:1px solid #ffffff30;box-shadow:0 14px 36px #0008;font:14px "Segoe UI",system-ui,sans-serif;white-space:nowrap';
+   const t=document.createElement("span"),go=document.createElement("button"),no=document.createElement("button");
+   t.textContent="JARVIS "+v+" is available";go.textContent="Download";no.textContent="Later";
+   for(const b of[go,no])b.style.cssText="font:inherit;font-weight:600;padding:6px 14px;border-radius:9px;border:1px solid #ffffff30;background:none;color:inherit;cursor:pointer";
+   go.style.background="#f5f4f0";go.style.color="#141517";
+   go.onclick=()=>window.open(SITE,"_blank","noopener");no.onclick=()=>w.remove();
+   w.append(t,go,no);document.body.append(w)}catch(e){}};
+ window.jarvisAccount.then(check);setInterval(check,6*3600*1000)}

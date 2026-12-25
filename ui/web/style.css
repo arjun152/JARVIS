@@ -551,3 +551,6 @@ body:has(#me) .col.right,body:has(#me) .hud .col.right{margin-top:44px}
 .hud .col.right::-webkit-scrollbar-thumb,.hud .col.right:hover::-webkit-scrollbar-thumb{background:#8a8f96aa!important;border-radius:6px}
 .hud .col.right::-webkit-scrollbar-track{background:#8883;margin:16px 0;border-radius:6px}
 .hud .col.right.more-down::after{content:"Scroll for more  \2193";position:sticky;bottom:.4rem;flex:none;align-self:center;margin-top:-2rem;height:2rem;line-height:2rem;padding:0 .9rem;border-radius:99px;background:var(--txt);color:var(--bg0);font-size:.74rem;font-weight:600;white-space:pre;pointer-events:none;box-shadow:0 4px 14px #0006;z-index:5}
+
+/* /light: no motion or heavy effects on low-end PCs */
+body.lite *,body.lite *::before,body.lite *::after{animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important;backdrop-filter:none!important}
