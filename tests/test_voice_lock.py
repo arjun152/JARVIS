@@ -31,7 +31,7 @@ class FakeGate(speaker.SpeakerGate):
 
 def cfg_on(threshold=0.45):
     c = copy.deepcopy(config_mod.DEFAULTS)
-    c["speaker"].update(enabled=True, threshold=threshold)
+    c["speaker"].update(enabled=True, threshold=threshold, adapt=True)
     return c
 
 
@@ -51,24 +51,24 @@ class GateTests(unittest.TestCase):
         c = cfg_on(); c["speaker"]["enabled"] = False
         self.assertTrue(FakeGate(c, [np.array([0, 1, 0], dtype=np.float32)]).check(pcm()).ok)
 
-    def test_very_short_clips_cannot_be_judged(self):
-        self.assertTrue(FakeGate(cfg_on(), [np.array([0, 1, 0], dtype=np.float32)]).check(pcm(0.3)).ok)
+    def test_very_short_clips_are_refused(self):
+        self.assertFalse(FakeGate(cfg_on(), [np.array([0, 1, 0], dtype=np.float32)]).check(pcm(0.3)).ok)
 
-    def test_short_clips_get_a_lower_bar(self):
+    def test_short_clips_get_no_lower_bar(self):
         borderline = np.array([0.4, 0.917, 0], dtype=np.float32)       # score 0.40: under 0.45
         self.assertFalse(FakeGate(cfg_on(), [borderline]).check(pcm(1.5)).ok)
-        self.assertTrue(FakeGate(cfg_on(), [borderline]).check(pcm(0.8)).ok)
+        self.assertFalse(FakeGate(cfg_on(), [borderline]).check(pcm(0.8)).ok)
 
-    def test_errors_fail_open(self):
+    def test_errors_fail_closed(self):
         gate = FakeGate(cfg_on(), [])
-        self.assertTrue(gate.check(pcm()).ok)                            # embed() raises IndexError -> let it through
+        self.assertFalse(gate.check(pcm()).ok)                           # embed() raises IndexError -> refused
 
     def test_slow_adaptation_only_for_confident_matches(self):
         gate = FakeGate(cfg_on(), [np.array([0.99, 0.14, 0], dtype=np.float32)] * 3)
         before = gate._profile.copy()
         gate.check(pcm())
         self.assertFalse(np.allclose(before, gate._profile))
-        weak = FakeGate(cfg_on(), [np.array([0.5, 0.87, 0], dtype=np.float32)])        # passes (0.50) but not by much
+        weak = FakeGate(cfg_on(), [np.array([0.6, 0.8, 0], dtype=np.float32)])        # passes (0.60) but not by much
         kept = weak._profile.copy()
         self.assertTrue(weak.check(pcm()).ok)
         self.assertTrue(np.allclose(kept, weak._profile))

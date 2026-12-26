@@ -22,13 +22,33 @@ class CapsuleModelTests(unittest.TestCase):
             f = m.step(t + 6 + i / 30)
         self.assertLess(f["width"], IDLE_W + 5)
 
-    def test_bars_follow_spectrum_when_listening(self):
+    def test_moods_follow_what_is_happening(self):
+        m = CapsuleModel(hold_seconds=3.0)
+        m.update("idle", 0.0, [], "", 0.0)
+        m.update("listening", 0.5, [], "Listening", 10.0)
+        self.assertEqual(m.look(10.5), ("wake", "Yes?"))
+        self.assertEqual(m.look(12.0)[0], "listen")
+        m.update("speaking", 0.0, [], "You're welcome.", 13.0)
+        self.assertEqual(m.look(13.0)[0], "love")
+        m.update("idle", 0.0, [], "", 14.0)
+        self.assertEqual(m.look(14.5), ("done", "Done"))
+        self.assertEqual(m.look(14.0 + capsule.SLEEP_AFTER + 1)[0], "sleep")
+
+    def test_resting_pill_hardly_changes(self):
         m = CapsuleModel()
-        m.update("listening", 0.8, [0.9] * 32, "", 1.0)
-        loud = sum(m.step(1.0)["bars"])
-        m.update("listening", 0.0, [], "", 1.0)
-        quiet = sum(m.step(1.0)["bars"])
-        self.assertGreater(loud, quiet)
+        m.update("idle", 0.0, [], "", 0.0)
+        m._next_antic = float("inf")                                      # random expressions aside
+        frames = [m.step(i * 0.15) for i in range(200)]                   # 30 seconds
+        changes = sum(a != b for a, b in zip(frames, frames[1:]))
+        self.assertLess(changes, 25)                                      # only the odd blink
+
+    def test_every_mood_draws(self):
+        for mood in ("idle", "wake", "listen", "think", "speak", "done", "laugh", "oops", "sleep", "huh",
+                     "love", "sneeze"):
+            for i in range(12):
+                pose = capsule.pose_for(mood, i * 0.2, i * 0.2)
+                frame = {"width": 150, "mood": mood, "pose": pose, "caption": "Hi", "reveal": 1.0}
+                self.assertEqual(capsule.render(frame).size, (capsule.CANVAS_W, capsule.CANVAS_H))
 
     def test_captions(self):
         self.assertEqual(caption_for("listening"), "Listening")
@@ -59,14 +79,29 @@ class CapsuleLookTests(unittest.TestCase):
     def test_scaled_for_high_dpi(self):
         self.assertEqual(capsule.render(self.frame(), 1.5).size, (round(capsule.CANVAS_W * 1.5), round(capsule.CANVAS_H * 1.5)))
 
-    def test_no_overshoot_flicker_and_bars_stay_in_range(self):
+    def test_idle_plays_every_expression_and_work_stops_it(self):
+        m = CapsuleModel()
+        m.update("idle", 0.0, [], "", 0.0)
+        seen = set()
+        for i in range(int(capsule.SLEEP_AFTER * 30)):
+            f = m.step(i / 30)
+            capsule.render(f)
+            seen.add(m.antic)
+        self.assertEqual(seen - {None}, set(capsule.ANTICS))
+        for name, (_, seconds, _moves) in capsule.ANTICS.items():
+            self.assertEqual(capsule.antic_frame(name, seconds)[1][:6], (1, 1, 0, 0, 0, 0))
+        m.antic = "dance"
+        m.update("listening", 0.0, [], "", 200.0)
+        m.step(200.0)
+        self.assertIsNone(m.antic)
+
+    def test_no_overshoot_flicker(self):
         m = CapsuleModel()
         m.update("thinking", 0.0, [], "Reading the screen", 0.0)
         widest = 0.0
         for i in range(240):
             f = m.step(i / 60)
             widest = max(widest, f["width"])
-            self.assertTrue(all(0.0 <= b <= 1.0 for b in f["bars"]))
         self.assertLess(widest, m.goal_width(4.0) * 1.08)                       # settles without a big bounce
 
 

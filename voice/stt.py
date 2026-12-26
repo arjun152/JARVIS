@@ -36,6 +36,7 @@ def build_multipart(fields: dict, file_field: str, filename: str,
 
 
 _model = None
+_model_name = None
 _model_lock = threading.Lock()
 
 
@@ -49,15 +50,23 @@ def offline_available() -> bool:
 
 def _load_model(cfg: dict):
     """Load the local Whisper model once (about 75 MB for tiny.en; runs on the CPU, int8)."""
-    global _model
+    global _model, _model_name
+    name = cfg["voice"].get("speech_model", "tiny.en")
+    if cfg["voice"].get("multilingual"):
+        name = name.removesuffix(".en")            # ".en" models understand English only
     with _model_lock:
-        if _model is None:
+        if _model is None or _model_name != name:
             try:
                 from faster_whisper import WhisperModel
             except ImportError as exc:
                 raise SttError("Offline speech needs faster-whisper. Run install_offline_stt.bat once.") from exc
-            _model = WhisperModel(cfg["voice"].get("speech_model", "tiny.en"), device="cpu",
-                                  compute_type="int8", cpu_threads=2)
+            try:
+                _model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=2)
+                _model_name = name
+            except Exception:
+                if _model is None:                   # not downloaded and offline: English is better than nothing
+                    _model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
+                    _model_name = "tiny.en"
         return _model
 
 
@@ -73,6 +82,8 @@ def preload(cfg: dict) -> None:
 def _transcribe_offline(wav_bytes: bytes, cfg: dict) -> str:
     model = _load_model(cfg)
     language = cfg["general"]["language"]
+    if cfg["voice"].get("multilingual") and not str(_model_name or "").endswith(".en"):
+        language = cfg["voice"].get("speech_language") or None
     segments, _ = model.transcribe(io.BytesIO(wav_bytes), language=language, beam_size=1, vad_filter=True,
                                    condition_on_previous_text=False, initial_prompt=_VOCAB_HINT)
     return " ".join(seg.text.strip() for seg in segments).strip()

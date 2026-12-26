@@ -86,10 +86,10 @@ class ProviderTests(unittest.TestCase):
                 providers.add({"ai": {}}, "x1", url, "model")
         providers.add({"ai": {}}, "local1", "http://localhost:11434/v1/chat/completions", "qwen3:4b")
 
-    def test_english_only_defaults(self):
+    def test_three_language_defaults(self):
         from core import config
-        self.assertFalse(config.DEFAULTS["voice"]["multilingual"])
-        self.assertEqual(config.DEFAULTS["voice"]["speech_language"], "en")
+        self.assertTrue(config.DEFAULTS["voice"]["multilingual"])
+        self.assertEqual(config.DEFAULTS["voice"]["speech_language"], "")
         self.assertLessEqual(config.DEFAULTS["voice"]["end_of_speech_silence_seconds"], 0.6)
 
 

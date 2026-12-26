@@ -99,7 +99,7 @@ class GestureActions:
         try:
             if name == "mouse_move":
                 w, h = input_control.screen_size()
-                input_control.move_mouse(int(info["x"] * (w - 1)), int(info["y"] * (h - 1)))
+                input_control.move_mouse(int(info["x"] * (w - 1)), int(info["y"] * (h - 1)), glide=False)
             elif name == "mouse_right":
                 input_control.button("right", True)
                 input_control.button("right", False)

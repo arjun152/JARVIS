@@ -257,6 +257,7 @@ class WebApp:
         if self.capsule is not None:
             self.capsule.update(state, level, spectrum, caption_for(state, self.step_text, tail))
             self.capsule.set_visible(self.pill.should_show(state, bool(self.ctl.session_active), time.monotonic()))
+            getattr(self.capsule, "show_text", lambda *a: None)(state, self.st.partial or "", self.last_reply or "")
         active = state != "idle"
         if active and not self.was_active:
             self.step_text = ""
@@ -433,6 +434,11 @@ class WebApp:
             return
         self.enroll = speaker.Enrollment(gate, self._cfg())
         self.enroll.start()
+
+    def _record_voice(self):
+        self.enroll.record()
+        if self.enroll.result:                  # keep the lock on after a restart
+            config_mod.save(self._cfg())
 
     def set_lock(self, on: bool):
         gate = self._gate()
@@ -980,7 +986,7 @@ class WebApp:
             return {"ok": True}
         if path == "/api/voice/record":
             if self.enroll is not None and self.enroll.active:
-                threading.Thread(target=self.enroll.record, daemon=True).start()
+                threading.Thread(target=self._record_voice, daemon=True).start()
             return {"ok": True}
         if path == "/api/voice/cancel":
             if self.enroll is not None:

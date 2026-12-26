@@ -110,6 +110,10 @@ def parse(text: str):
     m = re.fullmatch(r"(?:switch to )?(malayalam|hindi|english|auto(?:matic)?) (?:mode|language)", low)
     if m:
         return ("language", {"malayalam": "ml", "hindi": "hi", "english": "en"}.get(m[1], ""))
+    if re.fullmatch(r"close (?:enough|call|to .+)|.*\b(?:meaning|definition)|open[- ]source.*"
+                    r"|play (?:along|.*\bwith (?:me|us)|a game.*)"
+                    r"|draw (?:a |an |the )?(?:conclusion|comparison|distinction|parallel|line between|lesson)\b.*", low):
+        return None                                   # everyday speech, not a command
     search = _search(said)
     if search:
         return search

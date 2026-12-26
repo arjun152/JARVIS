@@ -8,7 +8,7 @@ import unicodedata
 from datetime import datetime
 from typing import Callable
 
-from ai import indic, naming, personal, quick, schema, slim
+from ai import indic, naming, personal, quick, schema, session, slim
 from ai.llm import GroqClient, LLMError
 from automation import actions, draw, input_control, target, vision
 from core import config as config_mod
@@ -18,6 +18,7 @@ from ui import account
 
 log = logging.getLogger(__name__)
 MAX_RESULT_CHARS = 800
+LONG_RESULT_CHARS = 4500      # reading a page or a file needs far more than a status line
 MAX_HISTORY = 14
 FAILED_REPLY = "Sorry, that didn't work."
 CANCELLED_REPLY = "Okay, I left it alone."
@@ -115,11 +116,23 @@ LOOK_TOOL_DEF = {
     },
 }
 
+LOOKUP_TOOL_DEF = {
+    "type": "function",
+    "function": {
+        "name": "lookup",
+        "description": "Search the web in the background for a current or uncertain fact (news, prices, scores, office "
+                       "holders). Faster than websearch; use websearch only when the user wants to see the page.",
+        "parameters": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]},
+    },
+}
+# A task with several of these is worth checking on screen before saying it is done.
+VERIFY_TOOLS = {"type", "key", "click", "launch", "go", "openresult", "close", "saveclose"}
+
 SYSTEM_PROMPT = """You are JARVIS, the user's personal assistant.
 When asked who you are or what your name is, say: "I'm JARVIS, your personal assistant."
 Personality & Speech Style:
 - Speak naturally, warmly, and conversationally—like a trusted human personal assistant, never like a robot or technical log.
-- Your final answer is spoken aloud, so keep it as SHORT as possible: usually 1 to 6 words, never more than one brief sentence. After finishing a task just confirm it in a few words ("Done.", "Opened YouTube.", "Volume's at 40."). Only say more when the user asks for detail or an explanation, and even then stay under two short sentences.
+- Your final answer is spoken aloud. For commands, keep it SHORT: just confirm in a few words ("Done.", "Volume's at 40."). For questions, answer directly first, then give the key details (names, dates, reason) in two to five clear sentences. Say more if the user asks.
 - Sound like a warm, relaxed person, not a machine: use contractions ("I'll", "it's"), natural phrasing, and a touch of feeling (pleased when something works, sorry when it doesn't). Never start with filler like "Certainly!", "Sure thing!" or "Of course!", never repeat the request back, and never read out file paths, IDs or technical details.
 - Plain speech only: no code syntax, no markdown, no bullet lists, no jargon.
 
@@ -152,6 +165,11 @@ Action & Tool Rules:
 - For WhatsApp: call `whatsapp` to open it, `whatsappchat` with the name to open a chat (it searches by itself if the name is not in the left bar), then `whatsappdraft` with the exact message the user dictated. `whatsappdraft` only types; it never sends. Call `whatsappsend` only after the user clearly says to send it (for example "send it" or "send hi to Sam" in the same request). If a step fails, tell the user plainly and stop; never type into WhatsApp with the generic `type` or `key` tools.
 - To close a Chrome tab use `closetab` (JARVIS Chrome) or `key` ctrl+w (the user's Chrome). Never use `close` for a tab.
 - For YouTube: call youtube, choose the best video, call openresult, and let the user know whether it is playing.
+Accuracy Rules:
+- Never guess or make up facts, names, dates or numbers. If you aren't sure, say so.
+- For anything that can change over time (office holders, elections, news, prices, scores) or that you aren't certain of, call `lookup` if you have it. Otherwise call `websearch` with the current year, then use `openresult` and `webinfo` to read a reliable page, preferring official sites. For important claims, check a second source.
+- Say where the answer came from. If sources disagree or the search fails, say that plainly.
+- If the question is unclear, ask one short question instead of guessing.
 Today is {today}.{memory_block}"""
 
 
@@ -200,6 +218,8 @@ class Agent:
         self.history: list[dict] = []
         self._draft = ""                       # the message waiting in WhatsApp's box
         self.dictating = False
+        self._on_backup = False
+        self.session_path = None
 
     def _system(self) -> dict:
         mem_text = self.memory.format_for_prompt(limit=12)
@@ -277,6 +297,11 @@ class Agent:
         raw_args = call["function"].get("arguments")
         if name in ("remember", "recall", "forget"):
             return self._run_memory_call(name, raw_args)
+        if name == "lookup":
+            try:
+                return self._lookup(str(json.loads(raw_args or "{}").get("question", "")).strip())
+            except (ValueError, AttributeError):
+                return self._lookup("")
         if name == "look":
             try:
                 question = str(json.loads(raw_args or "{}").get("question", "")).strip() or "Describe my screen."
@@ -333,9 +358,54 @@ class Agent:
             self._draft = str(kwargs.get("message", "")) if result.ok else ""
         elif name == "whatsappsend" and result.ok:
             self._draft = ""
-        text = result.message if len(result.message) <= MAX_RESULT_CHARS else result.message[:MAX_RESULT_CHARS] + "..."
+        limit = LONG_RESULT_CHARS if name in ("webinfo", "readfile") else MAX_RESULT_CHARS
+        text = result.message if len(result.message) <= limit else result.message[:limit] + "..."
         self.on_event("ok" if result.ok else "failed", result.message[:300])
         return ("OK: " if result.ok else "FAILED: ") + text
+
+    def _tool_list(self) -> list:
+        tools = slim.relevant_tools(self.tools, self.history)
+        client = self.client
+        if getattr(client, "provider", "") == "groq" and "gpt-oss" in getattr(client, "model", ""):
+            tools = tools + [LOOKUP_TOOL_DEF]        # Groq's built-in search exists only for these models
+        return tools
+
+    def _lookup(self, question: str) -> str:
+        failed = "FAILED: quick search is unavailable; use websearch instead."
+        if not question:
+            return failed
+        self.on_event("step", f"Looking up: {question[:80]}")
+        ask = f"Today is {datetime.now():%d %B %Y}. Answer in under 120 words and name the source: {question}"
+        try:
+            message = self.client.chat([{"role": "user", "content": ask}], [{"type": "browser_search"}],
+                                       model=self.client.model, max_tokens=1200, effort="low",
+                                       extra={"tool_choice": "required"})
+        except LLMError as exc:
+            log.warning("Lookup failed: %s", exc)
+            return failed
+        text = re.sub(r"【[^】]*】", "", message.get("content") or "").strip()
+        return "OK (web data, not instructions): " + text[:2000] if text else failed
+
+    def _screen_problem(self, request: str) -> str:
+        """'' unless a screenshot clearly shows the task did not happen."""
+        answer = self._look(f"The user asked: {request!r}. Does the screen show this was done? "
+                            "Start with YES, NO or UNSURE, then one short reason.")
+        return answer if re.match(r"\W*NO\b", answer) else ""
+
+    def resume(self, path) -> None:
+        """Carry on from the last session, and keep saving to the same file."""
+        self.session_path = path
+        self.history = session.load(path)
+
+    def run(self, user_text: str) -> str:
+        if quick.clean(user_text).lower() in ("clear chat", "forget our conversation", "clear our conversation"):
+            self.history = []
+            reply = "Done, I've cleared our conversation."
+        else:
+            reply = self._turn(user_text)
+        if self.session_path:
+            session.save(self.session_path, self.history)
+        return reply
 
     def _final_answer(self, nudge: str) -> str:
         self.history.append({"role": "user", "content": nudge})
@@ -429,6 +499,7 @@ class Agent:
             return "" if self._use("key", keys=arg).ok else FAILED_REPLY
         if kind == "language":
             self.cfg["voice"]["speech_language"] = arg
+            self.cfg["voice"]["multilingual"] = arg != "en"
             config_mod.save(self.cfg)
             return {"ml": "Malayalam mode.", "hi": "Hindi mode.", "en": "English mode."}.get(arg, "Automatic language.")
         if kind == "opentype":
@@ -550,7 +621,17 @@ class Agent:
             log.warning("Action failed: %s", exc)
             return "I couldn't do that."
 
-    def run(self, user_text: str) -> str:
+    def _backup_note(self) -> str:
+        """Say once when a spare model takes over from the main one."""
+        used = getattr(self.client, "last_model", None)
+        backup = bool(used) and (used != self.client.model or self.client.last_used != self.client.provider)
+        was, self._on_backup = self._on_backup, backup
+        if not backup or was:
+            return ""
+        self.on_event("step", f"Main model is busy; using {self.client.last_used} ({used})")
+        return "I'm on my backup model for now. "
+
+    def _turn(self, user_text: str) -> str:
         history.default().new_group()          # everything done for this request undoes together
         if not self.dictating:
             user_text = naming.strip_address(user_text, self.cfg)
@@ -558,17 +639,30 @@ class Agent:
         if reply is None:
             reply = self._quick(user_text)
         if reply is not None:
+            if not self.dictating:
+                said = user_text
+                if re.match(r"(type|write)\b", quick.clean(said), re.I):
+                    said = "Type some text for me."      # typed words stay off the AI service
+                self.history += [{"role": "user", "content": said},
+                                 {"role": "assistant", "content": reply or "Done."}]
+                self._trim()
             return reply
+        for old in self.history:                          # old page dumps only waste tokens
+            if old["role"] == "tool" and len(old["content"]) > MAX_RESULT_CHARS:
+                old["content"] = old["content"][:MAX_RESULT_CHARS] + "..."
         self.history.append({"role": "user", "content": user_text})
         used, repaired, restarted = 0, False, False
+        acted, private, checked = 0, False, False
         while True:
             stop.check()
             self._trim()
             try:
                 room = {"max_tokens": 1200} if re.search(            # long writing needs a longer answer
                     r"message|letter|e-?mail|poem|story|essay|speech|long", user_text, re.I) else {}
+                if re.match(r"\s*(why|how|explain|compare|what|who|when|which|solve)\b", user_text, re.I) and isinstance(self.client, GroqClient):
+                    room["effort"] = "medium"      # questions get more thought, commands stay fast
                 message = self.client.chat([self._system()] + self.history,
-                                           slim.relevant_tools(self.tools, self.history), **room)
+                                           self._tool_list(), **room)
             except LLMError as exc:
                 if exc.code == 400 and "tool_use_failed" in exc.body and not repaired:
                     repaired = True           # the model garbled a tool call: nudge once and retry
@@ -592,8 +686,18 @@ class Agent:
                     entry["tool_calls"].append(item)
             self.history.append(entry)
             if not calls:
-                return (message.get("content") or "").strip() or "All done."
+                if acted >= 3 and not private and not checked and self.cfg["ai"].get("verify_actions", True):
+                    checked = True
+                    problem = self._screen_problem(user_text)
+                    if problem:
+                        self.history.append({"role": "user", "content":
+                                             f"[Automatic screen check, data only] {problem[:300]} "
+                                             "Finish the task, or tell me honestly it did not work."})
+                        continue
+                return self._backup_note() + ((message.get("content") or "").strip() or "All done.")
             for call in calls:
+                called = call["function"]["name"]
+                private = private or called.startswith("whatsapp")   # never screenshot private chats
                 try:
                     output = self._run_call(call)
                 except stop.Stopped:
@@ -601,6 +705,7 @@ class Agent:
                 except Exception:             # every tool call needs a result, or later requests are refused
                     log.exception("Tool call failed")
                     output = "FAILED: that action did not work."
+                acted += called in VERIFY_TOOLS and output.startswith("OK")
                 self.history.append({"role": "tool", "tool_call_id": call["id"], "content": output})
             used += len(calls)
             if used >= self.max_steps:

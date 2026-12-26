@@ -13,7 +13,7 @@ from core import stop
 log = logging.getLogger(__name__)
 NAV_TIMEOUT_MS = 30_000
 MAX_RESULTS = 8
-MAX_PAGE_TEXT = 1500
+MAX_PAGE_TEXT = 4000
 VIDEO_CHECK_SECONDS = 4
 
 _SEARCH_JS = """() => Array.from(document.querySelectorAll('a'))
@@ -254,7 +254,15 @@ class BrowserSession:
     def webinfo(self) -> str:
         page = self._page()
         def run():
-            text = page.inner_text("body", timeout=5000)
+            text = ""
+            try:                                  # the article itself, not the menus around it
+                main = page.locator("article, main, [role=main]")
+                if main.count():
+                    text = main.first.inner_text(timeout=2000)
+            except Exception:
+                pass
+            if len(text) < 500:
+                text = page.inner_text("body", timeout=5000)
             return " ".join(text.split())[:MAX_PAGE_TEXT]
         body = self._guard(run)
         return f"{short(page.title(), 80) or '(no title)'} — {page.url}\n{body}"

@@ -175,6 +175,7 @@ class JarvisTerminal(App):
         if self.capsule is not None:
             self.capsule.update(state, level, spectrum, caption_for(state, self.step_text, tail))
             self.capsule.set_visible(self.pill.should_show(state, bool(self.ctl.session_active), time.monotonic()))
+            getattr(self.capsule, "show_text", lambda *a: None)(state, self.st.partial or "", self.last_reply or "")
         active = state != "idle"
         if active and not self.was_active:                       # a new request has just started
             self.step_text = ""

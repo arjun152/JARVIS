@@ -72,6 +72,6 @@ class VoiceInput:
                 checker.join(8)
         verdict = box.get("v")
         self.last_score = verdict.score if verdict else None
-        if verdict is not None and not verdict.ok:
-            raise ForeignVoice(verdict.score)
+        if checker is not None and (verdict is None or not verdict.ok):     # no answer in time = refused
+            raise ForeignVoice(verdict.score if verdict else None)
         return text

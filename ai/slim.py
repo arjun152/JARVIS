@@ -8,13 +8,12 @@ _NEVER = {"browseropen", "mouse", "move", "doubleclick", "wait", "tabs", "apps",
 
 # Extra tools are sent only when the recent conversation mentions them (English, Hindi, Malayalam).
 _GROUPS = (
-    (r"whats ?app|message|send|chat|व्हाट्स|मैसेज|भेज|വാട്സ|മെസേജ്|സന്ദേശ|അയക്ക",
+    (r"whats ?app|message|\btell\b|\btext\b|\bmsg\b|\breply\b|send|chat|व्हाट्स|मैसेज|भेज|വാട്സ|മെസേജ്|സന്ദേശ|അയക്ക",
      {"whatsapp", "whatsappchats", "whatsappchat", "whatsappdraft", "whatsappsend"}),
-    (r"file|folder|document|download|desktop|rename|copy|फ़ाइल|फाइल|फोल्डर|ഫയൽ|ഫോൾഡർ",
+    (r"file|folder|document|resume|\bpdf\b|\bread\b|\bopen\b|download|desktop|rename|copy|फ़ाइल|फाइल|फोल्डर|ഫയൽ|ഫോൾഡർ",
      {"newfolder", "newfile", "listfiles", "findfile", "readfile", "renamefile", "movefile", "copyfile"}),
     (r"clipboard|copy|paste|कॉपी|पेस्ट|കോപ്പി|പേസ്റ്റ്", {"clipboard", "setclipboard"}),
-    (r"timer|remind|alarm|टाइमर|अलार्म|ടൈമർ|അലാറം", {"timer", "timers", "canceltimer"}),
-    (r"remember|recall|forget|memory|note|याद|भूल|ഓർ|മറക്ക", {"remember", "recall", "forget"}),
+    (r"timer|remind|wake|minutes?\b|alarm|टाइमर|अलार्म|ടൈമർ|അലാറം", {"timer", "timers", "canceltimer"}),
     (r"draw|paint|sketch|ड्रॉ|चित्र|വരയ്|വരക്ക", {"draw"}),
     (r"code|program|script|कोड|കോഡ്", {"writecode"}),
 )

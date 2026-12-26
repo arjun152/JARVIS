@@ -1,38 +1,48 @@
-"""The capsule: a small floating pill at the top of the screen with a small live copy of the main window's orb.
+"""The capsule: a small floating pill at the top of the screen with Bolt, the pill bot, inside it.
 
-Drawing is done with Pillow at 3x size and shrunk (smooth, anti-aliased edges), then shown through a Windows
-layered window with real per-pixel transparency, so there is no jagged outline or coloured fringe.
-CapsuleModel holds all the movement (springs and smoothing, no window needed, so it is tested);
+Bolt is drawn with Pillow from the same shapes as the design, shrunk for smooth edges, then shown through a
+Windows layered window with real per-pixel transparency.
+Built to be light: every pose is drawn once and kept, and the window is repainted only when the picture changes.
+CapsuleModel holds the movement and chooses Bolt's mood (no window needed, so it is tested);
 render() paints one frame; Capsule owns the window and its thread."""
 from __future__ import annotations
 
 import math
 import os
+import random
+import re
 import threading
 import time
+from functools import lru_cache
 
-from ui import orbmath
+from ui.bolt_antics import ANTICS, antic_frame
 
 CANVAS_W, CANVAS_H, PILL_H = 340, 68, 44
-IDLE_W, ACTIVE_BASE = 52, 84
-ORB_D, ORB_DUST, BAND_N = 40, 3200, 18
-CHAR_PX = 6.3
+IDLE_W = 58
+BOT_X, UNIT = 6.0, 0.4                      # bot's left edge in the pill; screen pixels per drawing unit
+TEXT_X, TEXT_PAD, TEXT_PX = 58, 13, 11.5
+SS = 4                                      # poses are drawn 4x larger and shrunk (once each, then reused)
+SLEEP_AFTER = 180.0                         # seconds of quiet before an always-on pill dozes off
+WAKE_SECONDS = 1.1
+ANTIC_GAP = (2.0, 5.0)                       # calm seconds between two random expressions
 STATE_WORDS = {"idle": "", "listening": "Listening", "thinking": "Working", "speaking": "Speaking", "error": "Problem"}
-COLORS = {                                   # the main orb's colours: ember, blue while working, red on a problem
-    "idle": (255, 77, 10), "listening": (255, 115, 15), "thinking": (31, 128, 255),
-    "speaking": (255, 115, 15), "error": (217, 13, 13),
-}
-ORB_SPEED = {"idle": 0.7, "listening": 1.1, "thinking": 0.4, "speaking": 0.4, "error": 0.4}
 INK = (232, 236, 241)
+CYAN, DARK = "#5ff2ff", "#0a0a0c"
+REPLY_MOODS = (                             # words in JARVIS's reply that change Bolt's face while it speaks
+    ("love", r"you(?:'|\u2019)re welcome|my pleasure|thank you|thanks\b"),
+    ("laugh", r"\b(?:ha(?:ha)+|ha ha|hehe|lol)\b"),
+    ("huh", r"didn(?:'|\u2019)t (?:catch|hear|get|understand)|say (?:that|it) again|pardon\b"),
+    ("sneeze", r"\bbless you\b|\bachoo\b"),
+)
 
 
 def ellipsize(text: str, limit: int) -> str:
     text = " ".join(str(text or "").split())
-    return text if len(text) <= limit else text[: max(1, limit - 1)].rstrip() + "…"
+    return text if len(text) <= limit else text[: max(1, limit - 1)].rstrip() + "\u2026"
 
 
 def caption_for(state: str, step: str = "", reply_tail: str = "") -> str:
-    """The short line beside the animation: a plain state word, or what JARVIS is doing / saying."""
+    """The short line beside Bolt: a plain state word, or what JARVIS is doing / saying."""
     if state == "speaking" and reply_tail:
         return reply_tail
     if state == "thinking" and step:
@@ -40,25 +50,102 @@ def caption_for(state: str, step: str = "", reply_tail: str = "") -> str:
     return STATE_WORDS.get(state, "")
 
 
-def _mix(a, b, t):
-    t = max(0.0, min(1.0, t))
-    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+def reply_mood(text: str) -> str:
+    low = (text or "").lower()
+    return next((mood for mood, pattern in REPLY_MOODS if re.search(pattern, low)), "speak")
+
+
+def _q(value: float, step: float) -> float:
+    return round(round(value / step) * step, 3)
+
+
+def _keys(p: float, points) -> float:
+    """Value at position p (0..1) on a list of (position, value) keyframes."""
+    for (a, va), (b, vb) in zip(points, points[1:]):
+        if p <= b:
+            return va + (vb - va) * (0.5 - 0.5 * math.cos(math.pi * (p - a) / max(1e-9, b - a)))
+    return points[-1][1]
+
+
+def pose_for(mood: str, t: float, now: float, level: float = 0.0) -> tuple:
+    """How Bolt stands right now: (sx, sy, turn, dx, dy, eye_dx, eye_sy, symbol).
+
+    Values are rounded to coarse steps so that the same few pictures come round again and again."""
+    sx = sy = eye_sy = 1.0
+    turn = dx = dy = eye_dx = 0.0
+    sym: tuple = ()
+
+    def wave(period):                        # 0 -> 1 -> 0 once per period
+        return 0.5 - 0.5 * math.cos(2 * math.pi * t / period)
+
+    def breathe(period):
+        return 1 + 0.05 * wave(period), 1 - 0.05 * wave(period)
+
+    def hop(period):
+        p = (t % period) / period
+        return (_keys(p, ((0, 1), (.1, 1.12), (.3, 1), (1, 1))), _keys(p, ((0, 1), (.1, .88), (.3, 1), (1, 1))),
+                _keys(p, ((0, 0), (.1, 0), (.3, -10), (.55, 0), (1, 0))))
+
+    if mood in ("idle", "listen", "speak") and now % 3.5 > 3.25:
+        eye_sy = 0.1                         # blink
+    if mood == "wake":
+        sx, sy, dy = hop(1.1)
+        sym = (_q(1 + 0.2 * wave(1.2), 0.1),)
+    elif mood == "listen":
+        turn = 6 * wave(2.4)
+        sym = (_q(1 + 0.2 * wave(1.2) + 0.25 * min(1.0, level), 0.1),)
+    elif mood == "think":
+        eye_dx = -6 + 9 * wave(2.0)
+        sym = tuple(_q(0.25 + 0.75 * max(0.0, math.sin(math.pi * ((t - d) % 1.2) / 0.96)), 0.25) for d in (0, .2, .4))
+    elif mood == "speak":
+        sx, sy = breathe(0.6)
+        sym = tuple(_q(1 - 0.7 * (0.5 - 0.5 * math.cos(2 * math.pi * (t - d))), 0.14) for d in (0, .17, .34))
+    elif mood == "done":
+        sx, sy, dy = hop(2.0)
+        sym = (_q(1 + 0.2 * wave(1.2), 0.1),)
+    elif mood == "laugh":
+        turn = 6 * math.sin(2 * math.pi * t / 0.4)
+        sym = (_q(1 + 0.2 * wave(1.2), 0.1),)
+    elif mood == "oops":
+        dx = _keys((t % 1.6) / 1.6, ((0, 0), (.08, -5), (.16, 5), (.24, -5), (.32, 5), (.4, 0), (1, 0)))
+        sym = (_q(1 + 0.2 * wave(1.2), 0.1),)
+    elif mood == "huh":
+        turn = _keys((t % 3.0) / 3.0, ((0, 0), (.3, -13), (.75, -13), (1, 0)))
+        sym = (_q(1 + 0.2 * wave(1.2), 0.1),)
+    elif mood == "love":
+        sx, sy = breathe(1.0)
+        sym = (_q(1 + 0.2 * wave(1.2), 0.1),)
+    elif mood == "sneeze":
+        p = (t % 2.4) / 2.4
+        sx = _keys(p, ((0, 1), (.45, 1), (.55, 1.1), (.65, 1.15), (.8, 1), (1, 1)))
+        sy = _keys(p, ((0, 1), (.45, 1), (.55, 1.1), (.65, .85), (.8, 1), (1, 1)))
+        turn = _keys(p, ((0, 0), (.45, 0), (.55, -10), (.65, 9), (.8, 0), (1, 0)))
+        sym = (_q(_keys(p, ((0, 0), (.58, 0), (.66, 1), (1, 0))), 0.25),)
+    return (_q(sx, 0.02), _q(sy, 0.02), _q(turn, 1.0), _q(dx, 1.0), _q(dy, 1.0), _q(eye_dx, 1.5), eye_sy, sym)
 
 
 class CapsuleModel:
-    """Fluid motion: the width follows a damped spring, the voice bands rise fast and fall gently."""
+    """The width follows a damped spring; the state (and a few events) choose Bolt's mood."""
 
     def __init__(self, hold_seconds: float = 3.0):
         self.hold = float(hold_seconds)
-        self.state, self.level, self.spectrum, self.caption = "idle", 0.0, [], ""
+        self.state, self.level, self.caption = "idle", 0.0, ""
         self.width, self._vel = float(IDLE_W), 0.0
-        self.bars = [0.1] * BAND_N
-        self.color = COLORS["idle"]
-        self.phase = 0.0                          # how far the orb has swirled
-        self._last_active, self._last_t = -1e9, None
+        self.mood, self._mood_since = "idle", 0.0
+        self._last_active, self._last_t, self._quiet_since = -1e9, None, None
+        self._wake_until, self._finished = -1e9, False
+        self.antic, self._antic_at, self._next_antic = None, 0.0, None
+        self._bag: list = []                                             # shuffled, so none repeats until all have played
 
     def update(self, state: str, level: float, spectrum, caption: str, now: float) -> None:
-        self.state, self.level, self.spectrum, self.caption = state, level, list(spectrum or []), caption or ""
+        if state == "listening" and self.state == "idle" and not self.expanded(now):
+            self._wake_until = now + WAKE_SECONDS            # "Hey Jarvis": hop up and say "Yes?"
+        if state == "idle" and self.state != "idle":
+            self._finished = self.state in ("thinking", "speaking")
+            self._quiet_since = now
+        if self._quiet_since is None:
+            self._quiet_since = now
+        self.state, self.level, self.caption = state, level, caption or ""
         if state != "idle":
             self._last_active = now
 
@@ -66,15 +153,51 @@ class CapsuleModel:
         return self.state != "idle" or (now - self._last_active) < self.hold
 
     def settled(self, now: float) -> bool:
-        """At rest and fully closed: nothing is moving, so the window does not need redrawing at all."""
-        return (not self.expanded(now) and abs(self.width - IDLE_W) < 0.3 and abs(self._vel) < 0.5
-                and max(self.bars) < 0.115 and all(abs(a - b) < 2 for a, b in zip(self.color, COLORS["idle"])))
+        """At rest and fully closed."""
+        return not self.expanded(now) and abs(self.width - IDLE_W) < 0.3 and abs(self._vel) < 0.5
+
+    def moving(self) -> bool:
+        return abs(self._vel) > 2.0
+
+    def look(self, now: float) -> tuple:
+        """(mood, words) to show now."""
+        if self.state == "listening":
+            if now < self._wake_until:
+                return "wake", "Yes?"
+            return "listen", self.caption or "Listening"
+        if self.state == "thinking":
+            return "think", self.caption or "Working"
+        if self.state == "speaking":
+            return reply_mood(self.caption), self.caption or "Speaking"
+        if self.state == "error":
+            return "oops", self.caption or "Problem"
+        if self.expanded(now):
+            return ("done", "Done") if self._finished else ("idle", "")
+        asleep = self._quiet_since is not None and now - self._quiet_since > SLEEP_AFTER
+        return ("sleep", "") if asleep else ("idle", "")
+
+    def _play(self, mood: str, now: float):
+        """(eye mood, pose) of the random expression running now, or None."""
+        if mood != "idle":
+            self.antic, self._next_antic = None, None                    # real work always comes first
+            return None
+        if self.antic and now - self._antic_at >= ANTICS[self.antic][1]:
+            self.antic, self._next_antic = None, None
+        if self.antic is None:
+            if self._next_antic is None:
+                self._next_antic = now + random.uniform(*ANTIC_GAP)
+            if now < self._next_antic:
+                return None
+            if not self._bag:
+                self._bag = random.sample(list(ANTICS), len(ANTICS))
+            self.antic, self._antic_at = self._bag.pop(), now
+        return antic_frame(self.antic, now - self._antic_at)
 
     def goal_width(self, now: float) -> float:
-        if not self.expanded(now):
+        words = self.look(now)[1] if self.expanded(now) else ""
+        if not words:
             return float(IDLE_W)
-        shown = self.caption or STATE_WORDS.get(self.state, "")
-        return min(CANVAS_W - 20.0, ACTIVE_BASE + min(len(shown), 26) * CHAR_PX)
+        return float(min(CANVAS_W - 20, math.ceil(TEXT_X + _text_width(" ".join(words.split())[:60]) + TEXT_PAD)))
 
     def step(self, now: float, dt: float | None = None) -> dict:
         if dt is None:
@@ -85,28 +208,23 @@ class CapsuleModel:
         self._vel += (goal - self.width) * 260.0 * dt                    # spring towards the goal ...
         self._vel *= math.exp(-26.0 * dt)                                # ... with friction, so no wobble
         self.width += self._vel * dt
+        if abs(goal - self.width) < 0.3 and abs(self._vel) < 2.0:
+            self.width, self._vel = goal, 0.0
 
-        frame = orbmath.orb_frame(self.state, now, self.level, self.spectrum)
-        raw = frame["bars"]
-        target = [raw[int(i * len(raw) / BAND_N)] for i in range(BAND_N)]
-        if self.state == "idle":
-            target = [0.09] * BAND_N                      # calm and still at rest (so nothing needs redrawing)
-        for i, goal_h in enumerate(target):                              # fast attack, slow release
-            k = 30.0 if goal_h > self.bars[i] else 9.0
-            if self.state == "speaking":
-                k = 2.5                                  # a slow breath while JARVIS talks
-            self.bars[i] += (goal_h - self.bars[i]) * (1 - math.exp(-k * dt))
-        smooth = [self.bars[max(0, i - 1)] * 0.25 + self.bars[i] * 0.5 + self.bars[min(BAND_N - 1, i + 1)] * 0.25
-                  for i in range(BAND_N)]                                 # soften neighbouring bars into a wave
-        self.phase += dt * ORB_SPEED.get(self.state, 0.7)
-        goal_color = COLORS.get(self.state, COLORS["idle"])
-        self.color = _mix(self.color, goal_color, 1 - math.exp(-8.0 * dt))     # colours cross-fade
-        if all(abs(a - b) < 6 for a, b in zip(self.color, goal_color)):         # whole-number colours can stall just short
-            self.color = tuple(goal_color)
-        reveal = max(0.0, min(1.0, (self.width - IDLE_W) / (ACTIVE_BASE - IDLE_W + 40)))
-        return {"width": self.width, "bars": smooth, "glow": frame["glow"], "scale": frame["scale"],
-                "phase": self.phase, "level": self.level if self.state == "listening" else 0.0,
-                "color": self.color, "state": self.state, "reveal": reveal, "caption": self.caption}
+        mood, words = self.look(now)
+        if mood != self.mood:
+            self.mood, self._mood_since = mood, now
+        if mood == "sleep" or (mood == "idle" and not self.expanded(now)):
+            t = 0.0                                                      # resting: perfectly still
+        else:
+            t = now - self._mood_since
+        pose = pose_for(mood, t, now, self.level if self.state == "listening" else 0.0)
+        playing = self._play(mood, now)
+        if playing:
+            mood, pose = playing
+        reveal = max(0.0, min(1.0, (self.width - IDLE_W) / 40.0))
+        return {"width": round(self.width), "mood": mood, "pose": pose,
+                "caption": words if self.expanded(now) else "", "reveal": _q(reveal, 0.2)}
 
 
 # ----------------------------------------------------------------------------------------- drawing
@@ -117,7 +235,7 @@ def _font(px: float):
     from PIL import ImageFont
     key = round(px)
     if key not in _fonts:
-        for name in ("seguisb.ttf", "segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"):
+        for name in ("segoeuib.ttf", "seguisb.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"):
             try:
                 _fonts[key] = ImageFont.truetype(name, key)
                 break
@@ -128,144 +246,292 @@ def _font(px: float):
     return _fonts[key]
 
 
-_dust = None
+@lru_cache(maxsize=64)
+def _text_width(text: str) -> float:
+    try:
+        return _font(TEXT_PX * 4).getlength(text) / 4
+    except Exception:                        # no Pillow (tests of the movement only)
+        return len(text) * 6.5
 
 
-def _orb_dust():
-    """Fixed dust grains on a sphere (most on the shell, a few inside), made once."""
-    global _dust
-    if _dust is None:
-        import numpy as np
-        rng = np.random.default_rng(7)
-        d = rng.normal(size=(ORB_DUST, 3))
-        d /= np.linalg.norm(d, axis=1, keepdims=True)
-        inner = rng.random(ORB_DUST) > 0.82
-        shell = np.where(inner, 0.35 + 0.6 * rng.random(ORB_DUST), 1.0 + (rng.random(ORB_DUST) - 0.5) * 0.07)
-        _dust = d, shell, 0.6 + 0.8 * rng.random(ORB_DUST)
-    return _dust
+def _points(path: str) -> list:
+    """An SVG path (M L H Q C Z, and relative q) as lists of points, one list per stroke."""
+    tokens = re.findall(r"[A-Za-z]|-?\d*\.?\d+", path)
+    strokes, pts, cmd, i, x, y = [], [], "", 0, 0.0, 0.0
+
+    def take(n):
+        nonlocal i
+        values = [float(v) for v in tokens[i:i + n]]
+        i += n
+        return values
+
+    while i < len(tokens):
+        if tokens[i].isalpha():
+            cmd = tokens[i]
+            i += 1
+            if cmd in "Zz":
+                pts.append(pts[0])
+                continue
+        if cmd == "M":
+            if pts:
+                strokes.append(pts)
+            x, y = take(2)
+            pts, cmd = [(x, y)], "L"
+        elif cmd == "L":
+            x, y = take(2)
+            pts.append((x, y))
+        elif cmd == "H":
+            x = take(1)[0]
+            pts.append((x, y))
+        else:
+            n = 3 if cmd == "C" else 2
+            v = take(n * 2)
+            if cmd == "q":
+                v = [a + (x if k % 2 == 0 else y) for k, a in enumerate(v)]
+            ctrl = [(x, y)] + [(v[k], v[k + 1]) for k in range(0, len(v), 2)]
+            for step in range(1, 21):
+                u, line = step / 20, ctrl
+                while len(line) > 1:
+                    line = [(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u) for a, b in zip(line, line[1:])]
+                pts.append(line[0])
+            x, y = ctrl[-1]
+    strokes.append(pts)
+    return strokes
 
 
-def orb_image(f: dict, px: int):
-    """The orb as a transparent px x px image: a swirling dust cloud that bulges with the voice."""
-    import numpy as np
+# the drawing area, in the design's own units (the bot is 116 x 100; symbols reach a little outside)
+_LEFT, _TOP, _RIGHT, _BOTTOM = -24, -34, 144, 124
+
+
+class _Art:
+    """A transparent layer that is drawn on in the design's units."""
+
+    def __init__(self, k: float):
+        from PIL import Image, ImageDraw
+        self.k = k
+        self.img = Image.new("RGBA", (round((_RIGHT - _LEFT) * k), round((_BOTTOM - _TOP) * k)), (0, 0, 0, 0))
+        self.d = ImageDraw.Draw(self.img)
+
+    def at(self, x, y):
+        return ((x - _LEFT) * self.k, (y - _TOP) * self.k)
+
+    def rect(self, x, y, w, h, r, fill, stroke=None, sw=0.0):
+        g = sw / 2 if stroke else 0.0
+        self.d.rounded_rectangle([*self.at(x - g, y - g), *self.at(x + w + g, y + h + g)], radius=(r + g) * self.k,
+                                 fill=fill, outline=stroke, width=max(1, round(sw * self.k)))
+
+    def circle(self, x, y, r, fill):
+        self.d.ellipse([*self.at(x - r, y - r), *self.at(x + r, y + r)], fill=fill)
+
+    def path(self, d, fill=None, stroke=None, sw=0.0, dx=0.0, dy=0.0, scale=1.0):
+        for stroke_pts in _points(d):
+            pts = [self.at(x * scale + dx, y * scale + dy) for x, y in stroke_pts]
+            if fill:
+                self.d.polygon(pts, fill=fill)
+            if stroke:
+                width = max(1, round(sw * self.k))
+                self.d.line(pts, fill=stroke, width=width, joint="curve")
+                for px, py in (pts[0], pts[-1]):                      # round ends
+                    self.d.ellipse([px - width / 2, py - width / 2, px + width / 2, py + width / 2], fill=stroke)
+
+    def text(self, x, y, words, size, fill):
+        self.d.text(self.at(x, y), words, font=_font(size * self.k), fill=fill, anchor="ls")
+
+
+@lru_cache(maxsize=4)
+def _body(k: float):
+    """Head, visor, ears and cap: the parts that never change."""
     from PIL import Image
-    d, shell, shine = _orb_dust()
-    x, y, z = d[:, 0], d[:, 1], d[:, 2]
-    t = f["phase"]
-    bands = np.asarray(f["bars"], dtype=float)
-    around = (np.arctan2(x, z) / (2 * np.pi) + 0.5) * len(bands)
-    voice = np.interp(around, np.arange(len(bands) + 1), np.append(bands, bands[0]))
-    swell = {"listening": 1.0, "speaking": 0.35}.get(f["state"], 0.0)   # no pulsing while working
+    art = _Art(k)
+    art.rect(8, 28, 84, 69, 26, DARK, CYAN, 2.5)
+    art.path("M14 48Q50 40 86 48Q90 70 74 82Q60 86 50 78Q40 86 26 82Q10 70 14 48Z", "#101a30", "#2b4a7a", 1.5)
+    glint = _Art(k)
+    glint.path("M27 49H35L27 72H21Z", (255, 255, 255, 31))
+    art.img = Image.alpha_composite(art.img, glint.img)
+    art = _redraw(art)
+    for x in (0, 87):
+        art.rect(x, 49, 13, 30, 6, "#1b2233", CYAN, 2.5)
+    art.path("M15 37Q16 4 50 4Q84 4 85 37Q50 27 15 37Z", "#2f5bff")
+    art.path("M20 33L-7 36Q-6 25 18 24Z", "#1a37b8")
+    art.path("M55 8L41 22H50L45 33L61 17H52Z", "#ffd60a")
+    return art.img
 
-    flow = np.sin(3.1 * x + t * 0.9) * np.sin(2.7 * y - t * 0.7) + 0.6 * np.sin(4.3 * z + t * 1.1)
-    r = shell * (0.92 + 0.11 * flow) * (1 + swell * (0.20 * voice + 0.16 * f["level"]))
-    twist = 1.1 * np.sin(2.0 * y + t * 0.3) + (1 - np.hypot(x, y)) * 1.6      # folds the cloud into a curl
-    c, s = np.cos(twist), np.sin(twist)
-    X, Y = (x * c - y * s) * r, (x * s + y * c) * r
-    Z = z * r
-    spin = t * 0.35
-    X, Z = X * math.cos(spin) - Z * math.sin(spin), X * math.sin(spin) + Z * math.cos(spin)
 
-    # heat: bright curling ridges and a lit rim, blended deep -> accent -> near white
-    ridge = (1 - np.abs(np.sin(2.6 * x + 1.9 * y - 2.2 * z + t * 0.8))) ** 4
-    rim = np.clip(np.hypot(X, Y), 0, 1) ** 4
-    heat = np.clip(0.12 + 0.75 * ridge + 0.45 * rim + 0.3 * f["level"], 0, 1.2)
-    mid = np.asarray(f["color"], dtype=float) / 255.0
-    deep, hot = mid ** 2.2, mid + (np.array([1.0, 0.96, 0.88]) - mid) * 0.75
-    a = np.clip((heat - 0.08) / 0.52, 0, 1)[:, None]
-    b = np.clip((heat - 0.60) / 0.55, 0, 1)[:, None]
-    col = deep + (mid - deep) * a
-    col = col + (hot - col) * b
-    weight = (0.30 + 0.55 * heat) * shine * (0.75 + 0.25 * np.clip(Z, -1, 1))
+def _redraw(art):
+    from PIL import ImageDraw
+    art.d = ImageDraw.Draw(art.img)
+    return art
 
-    # splat every grain over its four nearest pixels, adding light
-    radius = px * 0.37
-    gx = np.clip(px / 2 + X * radius - 0.5, 0, px - 1.001)
-    gy = np.clip(px / 2 + Y * radius - 0.5, 0, px - 1.001)
-    ix, iy = gx.astype(int), gy.astype(int)
-    fx, fy = gx - ix, gy - iy
-    light = np.zeros((px * px, 3))
-    for ox, oy, share in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
-        where = (iy + oy) * px + ix + ox
-        for ch in range(3):
-            light[:, ch] += np.bincount(where, weights=col[:, ch] * weight * share, minlength=px * px)
-    light *= 0.62 * px * px / ORB_DUST            # same brightness at every size
-    light = light.reshape(px, px, 3)
 
-    yy, xx = (np.mgrid[0:px, 0:px] + 0.5 - px / 2) / radius
-    dist2 = xx * xx + yy * yy
-    fade = np.clip((px / 2 / radius - np.sqrt(dist2)) / 0.25, 0, 1)[..., None]   # never a hard square edge
-    light += deep * (0.55 * f["glow"] * np.exp(-dist2 * 1.6))[..., None]
-    light = np.clip(light * fade, 0, 1)
+@lru_cache(maxsize=32)
+def _eyes(mood: str, k: float):
+    """One mood's eyes with their glow. Coordinates include the design's 6-unit drop."""
+    from PIL import Image, ImageFilter
+    art = _Art(k)
+    glow, y0 = CYAN, 6
 
-    alpha = light.max(axis=2, keepdims=True)
-    rgb = light / np.maximum(alpha, 1e-6)
-    return Image.fromarray((np.concatenate([rgb, alpha], axis=2) * 255).round().astype(np.uint8), "RGBA")
+    def squares(*boxes):
+        for x, y, w, h in boxes:
+            art.rect(x, y + y0, w, h, w * 0.35, CYAN)
+
+    def lines(*paths, sw=6, color=CYAN):
+        for p in paths:
+            art.path(p, stroke=color, sw=sw, dy=y0)
+
+    if mood == "wake":
+        squares((22, 44, 22, 23), (56, 44, 22, 23))
+    elif mood == "listen":
+        squares((23, 46, 20, 21), (57, 46, 20, 21))
+    elif mood == "think":
+        squares((29, 42, 16, 17), (63, 42, 16, 17))
+    elif mood == "speak":
+        squares((25, 47, 16, 17), (59, 47, 16, 17))
+    elif mood == "done":
+        lines("M24 58Q33 46 42 58")
+        squares((58, 46, 18, 19))
+    elif mood == "laugh":
+        lines("M24 60Q33 46 42 60", "M58 60Q67 46 76 60")
+    elif mood == "oops":
+        glow = "#ff5a5f"
+        lines("M26 49L40 63M40 49L26 63", "M60 49L74 63M74 49L60 63", color=glow)
+    elif mood == "sleep":
+        lines("M25 56Q33 64 41 56", "M59 56Q67 64 75 56", sw=5)
+    elif mood == "huh":
+        squares((27, 52, 12, 13), (55, 41, 24, 25))
+    elif mood == "love":
+        glow = "#ff4d79"
+        for x in (33, 67):
+            art.path("M0 9C-14 0 -11 -10 -4 -9Q-1 -8 0 -5Q1 -8 4 -9C11 -10 14 0 0 9Z", glow, dx=x, dy=58 + y0, scale=1.1)
+    elif mood == "sneeze":
+        lines("M26 48L40 56L26 64", "M74 48L60 56L74 64")
+    else:
+        squares((25, 49, 16, 17), (59, 49, 16, 17))
+    halo = Image.new("RGBA", art.img.size, glow)
+    halo.putalpha(art.img.getchannel("A").filter(ImageFilter.GaussianBlur(3 * k)))
+    return Image.alpha_composite(halo, art.img)
+
+
+def _symbol(mood: str, sym: tuple, k: float):
+    """The little sign beside Bolt: ! waves dots bars tick ha drop z ? heart puff."""
+    art = _Art(k)
+    if sym == (0.0,):
+        return art.img
+    s = sym[0] if sym else 1.0
+
+    def grow(cx, cy, path):
+        return dict(d=path, dx=cx * (1 - s), dy=cy * (1 - s), scale=s)
+
+    if mood == "wake":
+        art.text(97, 28, "!", 34 * s, "#ff730f")
+    elif mood == "listen":
+        for p in ("M96 38q7 10 0 20", "M104 30q13 18 0 36"):
+            art.path(stroke="#ff730f", sw=4 * s, **grow(103, 48, p))
+    elif mood == "think":
+        for (x, y, r), a in zip(((80, 16, 4), (93, 11, 5), (108, 8, 6)), sym):
+            art.circle(x, y, r, (31, 128, 255, round(255 * a)))
+    elif mood == "speak":
+        for x, h in zip((100, 107, 114), sym):
+            art.rect(x, 63 - 11 * h, 5, 22 * h, 2.5, "#2f8cff")
+    elif mood == "done":
+        art.path(stroke="#17a35a", sw=5, **grow(102, 18, "M94 19L100 26L111 10"))
+    elif mood == "laugh":
+        art.text(90, 28, "ha", 34 * s, "#ff730f")
+    elif mood == "oops":
+        art.path(fill="#3aa0ff", **grow(96, 26, "M96 14Q108 32 96 36Q84 32 96 14Z"))
+    elif mood == "sleep":
+        art.text(92, 28, "z", 34 * s, "#aab4c0")
+    elif mood == "huh":
+        art.text(94, 28, "?", 34 * s, "#8a4bd6")
+    elif mood == "love":
+        art.path("M0 9C-14 0 -11 -10 -4 -9Q-1 -8 0 -5Q1 -8 4 -9C11 -10 14 0 0 9Z", "#ff4d79", dx=101, dy=18, scale=1.1 * s)
+    elif mood == "sneeze" and s > 0:
+        for x, y, r in ((96, 78, 7), (108, 70, 5), (108, 86, 4)):
+            art.circle(x + 10 * s, y, r * (0.4 + 0.6 * s), (170, 180, 192, round(255 * s)))
+    return art.img
+
+
+@lru_cache(maxsize=1500)
+def bot_image(mood: str, pose: tuple, scale: float):
+    """Bolt in one pose, at screen size. Kept, so each pose is only ever drawn once."""
+    from PIL import Image
+    sx, sy, turn, dx, dy, eye_dx, eye_sy, sym = pose
+    k = UNIT * scale * SS
+    img = _body(k).copy()
+
+    eyes = _eyes(mood, k)
+    if eye_dx or eye_sy != 1.0:
+        cy = (63 - _TOP) * k                                            # blink around the eyes' middle
+        eyes = eyes.transform(eyes.size, Image.AFFINE, (1, 0, -eye_dx * k, 0, 1 / eye_sy, cy - cy / eye_sy),
+                              Image.BILINEAR)
+    img.alpha_composite(eyes)
+    img.alpha_composite(_symbol(mood, sym, k))
+
+    # squash, lean and hop around the bottom middle of the bot, as in the design
+    if (sx, sy, turn, dx, dy) != (1, 1, 0, 0, 0):
+        ox, oy = (58 - _LEFT) * k, (100 - _TOP) * k
+        tx, ty = dx * k * 1.25, dy * k * 1.25                            # design moves are in large-size pixels
+        c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        matrix = (c / sx, s / sx, ox - (c * (ox + tx) + s * (oy + ty)) / sx,
+                  -s / sy, c / sy, oy - (-s * (ox + tx) + c * (oy + ty)) / sy)
+        img = img.transform(img.size, Image.AFFINE, matrix, Image.BILINEAR)
+    size = (round((_RIGHT - _LEFT) * UNIT * scale), round((_BOTTOM - _TOP) * UNIT * scale))
+    return img.convert("RGBa").resize(size, Image.BOX).convert("RGBA")
+
+
+@lru_cache(maxsize=48)
+def _pill(width: int, scale: float):
+    """The dark pill with its cyan ring and soft blue glow."""
+    from PIL import Image, ImageDraw, ImageFilter
+    k = scale * 3
+    size = (round(CANVAS_W * k), round(CANVAS_H * k))
+    x0, x1 = (CANVAS_W - width) / 2, (CANVAS_W + width) / 2
+    y0, y1 = (CANVAS_H - PILL_H) / 2, (CANVAS_H + PILL_H) / 2
+
+    def shape(grow, fill):
+        img = Image.new("RGBA", size, (0, 0, 0, 0))
+        ImageDraw.Draw(img).rounded_rectangle([(x0 - grow) * k, (y0 - grow) * k, (x1 + grow) * k, (y1 + grow) * k],
+                                              radius=(PILL_H / 2 + grow) * k, fill=fill)
+        return img
+
+    out_size = (round(CANVAS_W * scale), round(CANVAS_H * scale))
+    glow = shape(1, (47, 140, 255, 102)).resize(out_size, Image.BOX).filter(ImageFilter.GaussianBlur(4.5 * scale))
+    ring = shape(1, (95, 242, 255, 85))
+    ring.paste(shape(0, (13, 15, 19, 255)), (0, 0), shape(0, (255, 255, 255, 255)))
+    return Image.alpha_composite(glow, ring.convert("RGBa").resize(out_size, Image.BOX).convert("RGBA"))
+
+
+@lru_cache(maxsize=16)
+def _words(text: str, room: int, scale: float):
+    """The caption as its own small picture, cut to fit."""
+    from PIL import Image, ImageDraw
+    font = _font(TEXT_PX * scale)
+    text = " ".join(text.split())
+    if font.getlength(text) > room * scale:
+        while text and font.getlength(text + "\u2026") > room * scale:
+            text = text[:-1].rstrip()
+        text += "\u2026"
+    img = Image.new("RGBA", (max(1, math.ceil(room * scale) + 2), round(PILL_H * scale)), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((0, PILL_H * scale / 2), text, font=font, fill=(*INK, 255), anchor="lm")
+    return img
 
 
 def render(f: dict, scale: float = 1.0):
     """One frame as a transparent RGBA image of (CANVAS_W x CANVAS_H) * scale."""
-    from PIL import Image, ImageDraw
-    ss = 2                                   # 2x supersampling is plenty and half the work of 3x
-    k = ss * scale
-    margin = max(0, int((CANVAS_W - math.ceil(f["width"]) - 28) / 2))      # only the strip the pill occupies is painted
-    tile_w = CANVAS_W - 2 * margin
-    size = (round(tile_w * k), round(CANVAS_H * k))
-    base = Image.new("RGBA", size, (0, 0, 0, 0))
+    width = f["width"]
+    out = _pill(width, scale).copy()
+    x0, y0 = (CANVAS_W - width) / 2, (CANVAS_H - PILL_H) / 2
 
-    def layer():
-        img = Image.new("RGBA", size, (0, 0, 0, 0))
-        return img, ImageDraw.Draw(img)
+    bot = bot_image(f["mood"], f["pose"], scale)
+    out.alpha_composite(bot, (round((x0 + BOT_X + _LEFT * UNIT) * scale), round((y0 + 2 + _TOP * UNIT) * scale)))
 
-    w, glow, color = f["width"], f["glow"], tuple(f["color"])
-    x0, x1 = (tile_w - w) / 2, (tile_w + w) / 2
-    y0 = (CANVAS_H - PILL_H) / 2
-    y1, cy = y0 + PILL_H, CANVAS_H / 2
-
-    def box(grow=0.0, dy=0.0):
-        return [(x0 - grow) * k, (y0 - grow + dy) * k, (x1 + grow) * k, (y1 + grow + dy) * k]
-
-    # soft shadow
-    img, d = layer()
-    for grow, alpha in ((6, 7), (4, 10), (2.5, 14), (1, 20)):
-        d.rounded_rectangle(box(grow, 2.5), radius=(PILL_H / 2 + grow) * k, fill=(0, 0, 0, alpha))
-    base = Image.alpha_composite(base, img)
-
-    # body and hairline edge
-    img, d = layer()
-    d.rounded_rectangle(box(), radius=PILL_H / 2 * k, fill=(13, 15, 19, 238))
-    base = Image.alpha_composite(base, img)
-    img, d = layer()
-    tint = _mix((255, 255, 255), color, 0.5 * glow)
-    d.rounded_rectangle(box(), radius=PILL_H / 2 * k, outline=(*tint, 46), width=max(1, round(k)))
-    base = Image.alpha_composite(base, img)
-
-    # the orb, where the pill is centred while it is closed
-    side = round(ORB_D * k)
-    orb = orb_image(f, round(ORB_D * scale)).resize((side, side), Image.BILINEAR)
-    base.alpha_composite(orb, (round((x0 + IDLE_W / 2) * k - side / 2), round(cy * k - side / 2)))
-
-    # caption
-    text = f.get("caption") or ""
-    tx = x0 + IDLE_W
-    room = x1 - 16 - tx
-    if text and f["reveal"] > 0.55 and room > 24:
-        font = _font(11.5 * k)
-        while text and font.getlength(text) > room * k:
-            text = text[:-2].rstrip() + "…" if not text.endswith("…") else text[:-2] + "…"
-            if len(text) < 3:
-                text = ""
-                break
-        if text:
-            img, d = layer()
-            alpha = round(255 * min(1.0, (f["reveal"] - 0.55) / 0.3))
-            d.text((tx * k, cy * k), text, font=font, fill=(*INK, alpha), anchor="lm")
-            base = Image.alpha_composite(base, img)
-
-    tile = base.resize((round(tile_w * scale), round(CANVAS_H * scale)), Image.BILINEAR if scale == 1 else Image.LANCZOS)
-    full = Image.new("RGBA", (round(CANVAS_W * scale), round(CANVAS_H * scale)), (0, 0, 0, 0))
-    full.paste(tile, (round(margin * scale), 0))
-    return full
+    room = int(width - TEXT_X - TEXT_PAD + 2)
+    if f["caption"] and f["reveal"] > 0 and room > 24:
+        words = _words(f["caption"], room, scale)
+        if f["reveal"] < 1:
+            words = words.copy()
+            words.putalpha(words.getchannel("A").point(lambda a: round(a * f["reveal"])))
+        out.alpha_composite(words, (round((x0 + TEXT_X) * scale), round(y0 * scale)))
+    return out
 
 
 # ------------------------------------------------------------------------------- the window (Windows)
@@ -388,7 +654,7 @@ class Capsule:
         root.bind("<Button-1>", lambda e: self.on_click and self.on_click())
         root.bind("<Button-3>", lambda e: self.on_hide and self.on_hide())
         self.ready.set()
-        state = {"shown": bool(self.visible), "raise": 0.0, "still": False}
+        state = {"shown": bool(self.visible), "raise": 0.0, "drawn": None}
 
         def tick():
             started = time.monotonic()
@@ -397,21 +663,21 @@ class Capsule:
                 return
             if self.visible != state["shown"]:
                 root.deiconify() if self.visible else root.withdraw()
-                state["shown"] = self.visible
-                state["still"] = False
-            delay = 33                                              # 30 frames a second while something moves
+                state["shown"], state["drawn"] = self.visible, None
+            delay = 250                                             # hidden: just wait
             if state["shown"]:
                 if started - state["raise"] > 1.5:                  # keep above other topmost windows
                     root.attributes("-topmost", True)
                     root.lift()
                     state["raise"] = started
-                if self.model.settled(started) and state["still"]:
-                    delay = 150                                     # resting: draw nothing, just wait
+                frame = self.model.step(started)
+                if frame != state["drawn"]:                         # same picture as last time: do nothing
+                    surface.move_and_draw(x, y, render(frame, scale))
+                    state["drawn"] = frame
+                if self.model.moving() or self.model.antic:
+                    delay = 20                                      # smooth while opening, closing or playing
                 else:
-                    surface.move_and_draw(x, y, render(self.model.step(started), scale))
-                    state["still"] = self.model.settled(started)
-            else:
-                delay = 250
+                    delay = 150 if self.model.settled(started) else 80
             root.after(max(1, delay - round((time.monotonic() - started) * 1000)), tick)
 
         root.after(33, tick)

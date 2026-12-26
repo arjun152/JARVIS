@@ -109,8 +109,8 @@ class SpeakerGate:
         return self.profile() is not None
 
     def active(self) -> bool:
-        """True when the lock is switched on AND can actually be applied."""
-        return bool(self.settings.get("enabled")) and self.enrolled() and self.model_ready() and libraries_ok()
+        """True when the lock is switched on and a voice is set up. If it then can't check, it refuses."""
+        return bool(self.settings.get("enabled")) and self.enrolled()
 
     def profile(self):
         if not self._loaded_profile:
@@ -177,21 +177,23 @@ class SpeakerGate:
 
     # ---- the check
     def check(self, pcm: bytes, sample_rate: int = RATE, relaxed: bool = False) -> Verdict:
-        """Is this clip your voice? `relaxed` is for very short snippets (a lower bar)."""
+        """Is this clip your voice? With the lock on, anything that can't be confirmed is refused."""
         if not self.active():
             return Verdict(True, None, "lock off")
+        if not (self.model_ready() and libraries_ok()):
+            return Verdict(False, None, "lock unavailable")
         seconds = len(pcm) / 2 / sample_rate
         if seconds < float(self.settings.get("min_seconds", 0.5)):
-            return Verdict(True, None, "too short to judge")
+            return Verdict(False, None, "too short to judge")
         try:
             vec = self.embed(pcm, sample_rate)
             score = float(vec @ self.profile())
         except Exception as exc:
-            log.warning("Voice lock check failed (%s); letting it through", exc)
-            return Verdict(True, None, "error")
-        bar = float(self.settings.get("threshold", 0.45)) - (0.1 if relaxed or seconds < 1.0 else 0.0)
+            log.warning("Voice lock check failed (%s); refusing", exc)
+            return Verdict(False, None, "error")
+        bar = max(0.55, float(self.settings.get("threshold", 0.55)))        # strict: never easier than this
         ok = score >= bar
-        if ok and self.settings.get("adapt", True) and score >= bar + 0.15 and not relaxed:
+        if ok and self.settings.get("adapt", False) and score >= bar + 0.15 and not relaxed:
             self._adapt(vec)
         return Verdict(ok, score, "match" if ok else "different voice")
 

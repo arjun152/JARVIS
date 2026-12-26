@@ -72,12 +72,36 @@ def mouse_position() -> tuple[int, int]:
     return point.x, point.y
 
 
-def move_mouse(x: int, y: int) -> bool:
+click_listeners: list = []          # called with (x, y) on each click, to draw the ripple
+
+
+def _glide(x: int, y: int) -> bool:
+    """Slide the pointer to (x, y). False if you grab the mouse on the way."""
+    sx, sy = mouse_position()
+    seconds = min(0.45, 0.15 + ((x - sx) ** 2 + (y - sy) ** 2) ** 0.5 / 4000)
+    steps = max(1, int(seconds * 60))
+    last = (sx, sy)
+    for i in range(1, steps):
+        stop.check()
+        now = mouse_position()
+        if abs(now[0] - last[0]) + abs(now[1] - last[1]) > 40:
+            return False
+        t = i / steps
+        ease = t * t * (3 - 2 * t)
+        last = (round(sx + (x - sx) * ease), round(sy + (y - sy) * ease))
+        _user32().SetCursorPos(*last)
+        time.sleep(seconds / steps)
+    return True
+
+
+def move_mouse(x: int, y: int, glide: bool = True) -> bool:
     """Move the pointer. True only if it verifiably ended up at (x, y)."""
     stop.check()
     width, height = screen_size()
     if not (0 <= x < width and 0 <= y < height):
         raise InputError(f"({x}, {y}) is outside the screen ({width}x{height}).")
+    if glide and not _glide(x, y):
+        return False
     _user32().SetCursorPos(x, y)
     time.sleep(0.02)
     return mouse_position() == (x, y)
@@ -91,6 +115,8 @@ def click(button: str = "left", double: bool = False) -> None:
     user = _user32()
     for _ in range(2 if double else 1):
         stop.check()
+        for listener in click_listeners:
+            listener(*mouse_position())
         user.mouse_event(down, 0, 0, 0, 0)
         user.mouse_event(up, 0, 0, 0, 0)
         time.sleep(0.05)

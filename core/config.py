@@ -30,8 +30,8 @@ DEFAULTS: dict[str, Any] = {
         "wake_word_enabled": False,     # off by default: saves CPU on low-end PCs
         "stt_engine": "cloud",           # "cloud" (Groq Whisper), "offline" (faster-whisper) or "auto"
         "stt_model": "whisper-large-v3-turbo",
-        "speech_language": "en",          # "" = detect English/Hindi/Malayalam; or force "ml", "hi", "en"
-        "multilingual": False,           # understand English, Hindi and Malayalam (cloud speech only)
+        "speech_language": "",            # "" = detect English/Hindi/Malayalam; or force "ml", "hi", "en"
+        "multilingual": True,            # understand English, Hindi and Malayalam (cloud speech only)
         "speech_model": "tiny.en",      # offline engine model: tiny.en (fast) or base.en (more accurate)
         "input_device": "",             # "" = Windows default; or a device number / name part
         "sample_rate": 16000,
@@ -88,6 +88,7 @@ DEFAULTS: dict[str, Any] = {
         ],
         "backup_cooldown_seconds": 60,  # how long to skip a provider that just failed
         "max_plan_steps": 12,
+        "verify_actions": True,          # after multi-step tasks, check the screen (sends one screenshot to the AI)
         "step_timeout_seconds": 30,
     },
     "automation": {

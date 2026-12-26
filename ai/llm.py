@@ -55,7 +55,7 @@ class GroqClient:
         sleep=time.sleep,
         timeout: float = 20,
         retries: int = 2,
-        max_completion_tokens: int = 384,
+        max_completion_tokens: int = 1200,
         max_retry_wait: float = 5.0,
         url: str = URL,
         provider: str = "groq",
@@ -145,6 +145,7 @@ class GroqClient:
                 if client.provider != self.last_used:
                     log.warning("Now using %s (%s)", client.provider, client.model)
                 self.last_used = client.provider
+                self.last_model = getattr(client, "used_model", client.model)
                 if client.model != before and client.key_name == self.key_name:
                     self.model = client.model          # remember a retired model's replacement
                 return message
@@ -204,6 +205,7 @@ class GroqClient:
                 if i and not model and not limited:
                     log.warning("Model %s is gone; switched to %s", models[0], name)
                     self.model = name
+                self.used_model = name
                 return message
             except LLMError as exc:
                 # each model has its own free limit, so a busy one can be covered by the next
@@ -214,7 +216,7 @@ class GroqClient:
 
     def _request(self, messages: list[dict], tools: list[dict] | None,
                  max_tokens: int | None, effort: str | None, model: str, extra: dict | None) -> dict:
-        trimmed_messages = self._trim_messages(messages, keep_recent=6)
+        trimmed_messages = self._trim_messages(messages, keep_recent=12)
         wanted = max_tokens or self.max_completion_tokens
         payload = {
             "model": model,
@@ -232,7 +234,7 @@ class GroqClient:
             payload["reasoning_effort"] = effort
         if tools:
             payload["tools"] = tools
-            payload["tool_choice"] = "auto"
+            payload.setdefault("tool_choice", "auto")
         data = json.dumps(payload).encode("utf-8")
         last = "unknown problem"
         used_key: str | None = None
@@ -247,7 +249,10 @@ class GroqClient:
                 with self.opener(request, timeout=self.timeout) as response:
                     body = json.loads(response.read().decode("utf-8"))
                 self._record_status(used_key, "ready", "OK")
-                return self._fix_reply(body["choices"][0]["message"])
+                choice = body["choices"][0]
+                if choice.get("finish_reason") == "length" and wanted < 2400:     # cut off: ask again with more room
+                    return self._request(messages, tools, wanted * 2, effort, model, extra)
+                return self._fix_reply(choice["message"])
             except urllib.error.HTTPError as exc:
                 text = exc.read().decode("utf-8", "replace")[:600]
                 if exc.code in (401, 403):
@@ -332,7 +337,7 @@ class GroqClient:
         return message
 
     @staticmethod
-    def _trim_messages(messages: list[dict], keep_recent: int = 6) -> list[dict]:
+    def _trim_messages(messages: list[dict], keep_recent: int = 12) -> list[dict]:
         if len(messages) <= keep_recent + 1:
             return messages
         system_msgs = [m for m in messages if m.get("role") == "system"][:1]
@@ -348,7 +353,7 @@ class GroqClient:
         return system_msgs + kept
 
 
-QUICK_TIMEOUT = 6.0          # seconds one key gets to answer while another is still waiting its turn
+QUICK_TIMEOUT = 10.0          # seconds one key gets to answer while another is still waiting its turn
 
 
 def _local(url: str) -> bool:

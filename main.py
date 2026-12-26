@@ -21,7 +21,7 @@ if "--app" in sys.argv:                    # show the window and intro first, lo
     early.open_now()
 
 from core import config as config_mod
-from core import diagnostics, logging_setup, secrets
+from core import diagnostics, logging_setup, paths, secrets
 from core.memory import MemoryStore
 
 __version__ = "0.8.0-skills"
@@ -188,6 +188,7 @@ def _agent(cfg: dict, first_task: str | None, speak: bool) -> int:
         on_event,
         memory=memory,
     )
+    agent.resume(paths.data_dir() / "session.json")
     speaker = None
     if speak:
         from voice import tts
@@ -263,6 +264,7 @@ def _ui(cfg: dict, wake: bool = False, terminal: bool = False, app: bool = False
         controller.on_event,
         memory=memory,
     )
+    controller.agent.resume(paths.data_dir() / "session.json")
     if terminal:
         return _terminal(cfg, controller, wake)
     if app:

@@ -91,7 +91,7 @@ class SpeechInterrupter:
                 return True
             return gate.check(b"".join(self._recent), SAMPLE_RATE, relaxed=True).ok
         except Exception:
-            return True
+            return False
 
     def _loop(self) -> None:
         try:
